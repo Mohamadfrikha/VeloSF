@@ -1,0 +1,17 @@
+fastapi
+uvicorn[standard]
+sqlmodel
+asyncpg
+httpx
+pydantic
+pydantic-settings
+python-dotenv
+alembic
+
+# Testing
+pytest
+pytest-asyncio
+
+# Code Quality
+ruff
+isort
