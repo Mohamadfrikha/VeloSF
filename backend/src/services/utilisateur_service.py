@@ -1,11 +1,23 @@
-
+import secrets
+from datetime import datetime, timezone, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
+from fastapi import HTTPException
 
+from src.integrations.keycloak import keycloak_service
 from src.models.utilisateur import Utilisateur
-from src.schemas.utilisateur_schema import UtilisateurCreate, UtilisateurUpdate
+from src.models.carte_abonnement import CarteAbonnement, TypeCarte, StatutCarte
+from src.schemas.utilisateur_schema import (
+    UtilisateurCreate,
+    UtilisateurUpdate,
+    TechnicienCreate,
+    TechnicienUpdate,
+    InscriptionCreate
+)
+from src.services.carte_abonnement_service import generer_numero_carte
 
 
 # Ajouter un utilisateur
@@ -19,6 +31,79 @@ async def create(session: AsyncSession, data: UtilisateurCreate):
     return utilisateur
 
 
+# Inscription publique (US9 - choix entre abonnement et location occasionnelle)
+async def inscrire_utilisateur(session: AsyncSession, data: InscriptionCreate):
+    # Vérifier l'existence préalable par email
+    stmt = select(Utilisateur).where(Utilisateur.email == data.email)
+    res = await session.execute(stmt)
+    if res.scalar_one_or_none():
+        raise HTTPException(
+            status_code=409,
+            detail="Un utilisateur avec cet email existe déjà"
+        )
+
+    # Vérifier l'existence préalable par CIN
+    if data.cin:
+        stmt_cin = select(Utilisateur).where(Utilisateur.cin == data.cin)
+        res_cin = await session.execute(stmt_cin)
+        if res_cin.scalar_one_or_none():
+            raise HTTPException(
+                status_code=409,
+                detail="Un utilisateur avec ce numéro de CIN existe déjà"
+            )
+
+    keycloak_id = data.keycloak_id or f"user-{secrets.token_hex(8)}"
+    utilisateur = Utilisateur(
+        keycloak_id=keycloak_id,
+        nom_complet=data.nom_complet,
+        email=data.email,
+        telephone=data.telephone,
+        cin=data.cin,
+        est_actif=True
+    )
+    session.add(utilisateur)
+    try:
+        await session.flush()
+    except IntegrityError as e:
+        await session.rollback()
+        err_msg = str(e.orig).lower() if hasattr(e, 'orig') else str(e).lower()
+        if "cin" in err_msg:
+            raise HTTPException(status_code=409, detail="Un utilisateur avec ce numéro de CIN existe déjà")
+        elif "email" in err_msg:
+            raise HTTPException(status_code=409, detail="Un utilisateur avec cet email existe déjà")
+        raise HTTPException(status_code=409, detail="Conflit d'intégrité : ces données existent déjà")
+
+    carte = None
+    now = datetime.now(timezone.utc)
+    if data.type_choisi == "ABONNEMENT":
+        carte = CarteAbonnement(
+            numero_carte=generer_numero_carte(TypeCarte.ABONNEMENT),
+            type_carte=TypeCarte.ABONNEMENT,
+            statut=StatutCarte.ACTIVE,
+            date_debut=now,
+            date_fin=now + timedelta(days=365),
+            utilisateur_id=utilisateur.id
+        )
+        session.add(carte)
+    elif data.type_choisi == "OCCASIONNEL":
+        carte = CarteAbonnement(
+            numero_carte=generer_numero_carte(TypeCarte.TEMPORAIRE),
+            type_carte=TypeCarte.TEMPORAIRE,
+            statut=StatutCarte.ACTIVE,
+            date_debut=now,
+            date_fin=now + timedelta(days=1),
+            utilisateur_id=utilisateur.id
+        )
+        session.add(carte)
+
+    await session.commit()
+    await session.refresh(utilisateur)
+    if carte:
+        await session.refresh(carte)
+
+    return utilisateur, carte
+
+
 # Récupérer tous les utilisateurs
 async def get_all(session: AsyncSession):
     statement = select(Utilisateur)
@@ -30,6 +115,22 @@ async def get_all(session: AsyncSession):
 # Récupérer un utilisateur par ID
 async def get_by_id(session: AsyncSession, obj_id: UUID):
     statement = select(Utilisateur).where(Utilisateur.id == obj_id)
+    result = await session.execute(statement)
+
+    return result.scalar_one_or_none()
+
+
+# Récupérer un utilisateur par Keycloak ID
+async def get_by_keycloak_id(session: AsyncSession, keycloak_id: str):
+    statement = select(Utilisateur).where(Utilisateur.keycloak_id == keycloak_id)
+    result = await session.execute(statement)
+
+    return result.scalar_one_or_none()
+
+
+# Récupérer un utilisateur par Email
+async def get_by_email(session: AsyncSession, email: str):
+    statement = select(Utilisateur).where(Utilisateur.email == email)
     result = await session.execute(statement)
 
     return result.scalar_one_or_none()
@@ -54,5 +155,148 @@ async def update(
 
 # Supprimer un utilisateur
 async def delete(session: AsyncSession, utilisateur: Utilisateur):
+    await session.delete(utilisateur)
+    await session.commit()
+
+
+# Créer un technicien
+async def create_technicien(
+    session: AsyncSession,
+    data: TechnicienCreate
+):
+    # Vérifier si l'email existe déjà dans PostgreSQL
+    statement = select(Utilisateur).where(
+        Utilisateur.email == data.email
+    )
+    result = await session.execute(statement)
+
+    if result.scalar_one_or_none():
+        raise HTTPException(
+            status_code=409,
+            detail="Cet email existe déjà"
+        )
+
+    # Créer le compte et attribuer TECHNICIEN dans Keycloak
+    keycloak_id = await keycloak_service.create_technicien(data)
+
+    # Enregistrer les informations dans PostgreSQL
+    utilisateur = Utilisateur(
+        keycloak_id=keycloak_id,
+        nom_complet=data.nom_complet,
+        email=data.email,
+        telephone=data.telephone,
+        cin=data.cin,
+        est_actif=True
+    )
+
+    try:
+        session.add(utilisateur)
+        await session.commit()
+        await session.refresh(utilisateur)
+
+    except Exception:
+        await session.rollback()
+
+        # Compensation si l'enregistrement PostgreSQL échoue
+        await keycloak_service.delete_technicien(keycloak_id)
+        raise
+
+    return utilisateur
+
+
+# Récupérer tous les techniciens
+async def get_all_techniciens(session: AsyncSession):
+    techniciens = await keycloak_service.get_techniciens()
+
+    keycloak_ids = [user["id"] for user in techniciens]
+
+    if not keycloak_ids:
+        return []
+
+    statement = select(Utilisateur).where(
+        Utilisateur.keycloak_id.in_(keycloak_ids)
+    )
+
+    result = await session.execute(statement)
+
+    return result.scalars().all()
+
+
+# Récupérer un technicien par ID
+async def get_technicien_by_id(
+    session: AsyncSession,
+    obj_id: UUID
+):
+    statement = select(Utilisateur).where(
+        Utilisateur.id == obj_id
+    )
+
+    result = await session.execute(statement)
+
+    utilisateur = result.scalar_one_or_none()
+
+    if utilisateur is None:
+        return None
+
+    # Vérifier que le compte possède réellement le rôle TECHNICIEN
+    techniciens = await keycloak_service.get_techniciens()
+
+    if not any(
+        user["id"] == utilisateur.keycloak_id
+        for user in techniciens
+    ):
+        return None
+
+    return utilisateur
+
+
+# Modifier un technicien
+async def update_technicien(
+    session: AsyncSession,
+    utilisateur: Utilisateur,
+    data: TechnicienUpdate
+):
+    update_data = data.model_dump(exclude_unset=True)
+
+    if "email" in update_data:
+        statement = select(Utilisateur).where(
+            Utilisateur.email == update_data["email"],
+            Utilisateur.id != utilisateur.id
+        )
+        result = await session.execute(statement)
+
+        if result.scalar_one_or_none():
+            raise HTTPException(
+                status_code=409,
+                detail="Cet email existe déjà"
+            )
+
+    # Modifier Keycloak
+    await keycloak_service.update_technicien(
+        utilisateur.keycloak_id,
+        data
+    )
+
+    # Modifier PostgreSQL
+    for key, value in update_data.items():
+        setattr(utilisateur, key, value)
+
+    await session.commit()
+    await session.refresh(utilisateur)
+
+    return utilisateur
+
+
+# Supprimer un technicien
+async def delete_technicien(
+    session: AsyncSession,
+    utilisateur: Utilisateur
+):
+    # Supprimer le compte Keycloak
+    await keycloak_service.delete_technicien(
+        utilisateur.keycloak_id
+    )
+
+    # Supprimer l'enregistrement PostgreSQL
     await session.delete(utilisateur)
     await session.commit()

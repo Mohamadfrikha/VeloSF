@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 from uuid import UUID
 
@@ -11,7 +10,14 @@ from src.models.velo import Velo
 from src.schemas.velo_schema import VeloCreate, VeloUpdate
 
 
-async def ajouter_velo(data: VeloCreate, session: AsyncSession):
+async def ajouter_velo(arg1, arg2):
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        data: VeloCreate = arg2
+    else:
+        data: VeloCreate = arg1
+        session: AsyncSession = arg2
+
     velo = Velo(**data.model_dump())
 
     session.add(velo)
@@ -35,7 +41,21 @@ async def get_velos(session: AsyncSession):
     return result.scalars().all()
 
 
-async def get_velo(velo_id: UUID, session: AsyncSession):
+async def get_velo_by_id(session: AsyncSession, velo_id: UUID):
+    result = await session.execute(
+        select(Velo).where(Velo.id == velo_id)
+    )
+    return result.scalar_one_or_none()
+
+
+async def get_velo(arg1, arg2):
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        velo_id: UUID = arg2
+    else:
+        velo_id: UUID = arg1
+        session: AsyncSession = arg2
+
     result = await session.execute(
         select(Velo).where(Velo.id == velo_id)
     )
@@ -52,11 +72,23 @@ async def get_velo(velo_id: UUID, session: AsyncSession):
 
 
 async def modifier_velo(
-    velo_id: UUID,
-    data: VeloUpdate,
-    session: AsyncSession
+    arg1,
+    arg2,
+    arg3 = None
 ):
-    velo = await get_velo(velo_id, session)
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        velo_or_id = arg2
+        data: VeloUpdate = arg3
+    else:
+        velo_or_id = arg1
+        data: VeloUpdate = arg2
+        session: AsyncSession = arg3
+
+    if isinstance(velo_or_id, UUID):
+        velo = await get_velo(velo_or_id, session)
+    else:
+        velo = velo_or_id
 
     modifications = data.model_dump(exclude_unset=True)
 
@@ -77,8 +109,18 @@ async def modifier_velo(
         )
 
 
-async def supprimer_velo(velo_id: UUID, session: AsyncSession):
-    velo = await get_velo(velo_id, session)
+async def supprimer_velo(arg1, arg2 = None):
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        velo_or_id = arg2
+    else:
+        velo_or_id = arg1
+        session: AsyncSession = arg2
+
+    if isinstance(velo_or_id, UUID):
+        velo = await get_velo(velo_or_id, session)
+    else:
+        velo = velo_or_id
 
     await session.delete(velo)
 

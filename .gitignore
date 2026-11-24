@@ -1,0 +1,4 @@
+frontend_mobile/
+frontend_web/node_modules/
+frontend_web/.next/
+frontend_web/dist/

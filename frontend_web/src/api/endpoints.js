@@ -1,0 +1,17 @@
+export const API_ENDPOINTS = {
+  STATIONS: '/stations/',
+  VELOS: '/velos/',
+  TYPE_VELOS: '/types-velos/',
+  FOURNISSEURS: '/fournisseurs/',
+  UTILISATEURS: '/utilisateurs/',
+  CARTES: '/cartes/',
+  LOCATIONS: '/locations/',
+  PAIEMENTS: '/paiements/',
+  REPARATIONS: '/reparations/',
+  CAMIONS: '/camions/',
+  ITINERAIRES: '/itineraires/',
+  MISSIONS: '/missions/',
+  ETAPE_MISSIONS: '/etape_missions/',
+  TRANSFERT_VELOS: '/transferts-velos/',
+  RECLAMATIONS: '/reclamations/',
+};

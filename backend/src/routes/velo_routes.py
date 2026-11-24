@@ -33,6 +33,7 @@ async def ajouter(
     return await velo_controller.ajouter_velo(data, session)
 
 
+@router.get("", response_model=list[VeloRead], include_in_schema=False)
 @router.get(
     "/",
     response_model=list[VeloRead]

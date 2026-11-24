@@ -1,0 +1,97 @@
+from uuid import UUID
+from decimal import Decimal
+from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
+
+from src.schemas.carte_abonnement_schema import (
+    CarteAbonnementCreate,
+    CarteAbonnementUpdate,
+    DemandeCarteTemporaire,
+    DemandeCarteTemporaireResponse,
+    CarteAbonnementRead
+)
+from src.services import carte_abonnement_service
+from src.services import utilisateur_service
+
+
+async def create_controller(data: CarteAbonnementCreate, session: AsyncSession):
+    if data.utilisateur_id:
+        user = await utilisateur_service.get_by_id(session, data.utilisateur_id)
+        if user is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Utilisateur introuvable"
+            )
+
+    if data.numero_carte:
+        existing = await carte_abonnement_service.get_by_numero(session, data.numero_carte)
+        if existing:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Ce numéro de carte existe déjà"
+            )
+
+    return await carte_abonnement_service.create(session, data)
+
+
+async def demander_carte_temporaire_controller(
+    data: DemandeCarteTemporaire,
+    session: AsyncSession
+):
+    carte = await carte_abonnement_service.demander_carte_temporaire(session, data)
+    total = data.montant_frais + data.montant_garantie
+
+    return DemandeCarteTemporaireResponse(
+        carte=CarteAbonnementRead.model_validate(carte),
+        frais_location=data.montant_frais,
+        garantie_caution=data.montant_garantie,
+        total_paye=total,
+        message="Carte temporaire générée avec succès. Garantie payable lors du retrait."
+    )
+
+
+async def get_all_controller(session: AsyncSession):
+    return await carte_abonnement_service.get_all(session)
+
+
+async def get_controller(obj_id: UUID, session: AsyncSession):
+    obj = await carte_abonnement_service.get_by_id(session, obj_id)
+    if obj is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Carte d'abonnement introuvable"
+        )
+    return obj
+
+
+async def get_by_numero_controller(numero: str, session: AsyncSession):
+    obj = await carte_abonnement_service.get_by_numero(session, numero)
+    if obj is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Carte d'abonnement introuvable avec ce numéro"
+        )
+    return obj
+
+
+async def update_controller(
+    obj_id: UUID,
+    data: CarteAbonnementUpdate,
+    session: AsyncSession
+):
+    obj = await get_controller(obj_id, session)
+    return await carte_abonnement_service.update(session, obj, data)
+
+
+async def delete_controller(obj_id: UUID, session: AsyncSession):
+    obj = await get_controller(obj_id, session)
+    try:
+        await carte_abonnement_service.delete(session, obj)
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Impossible de supprimer cette carte : elle est liée à des locations."
+        )
+    return {"message": "Carte supprimée avec succès"}

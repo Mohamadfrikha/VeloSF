@@ -1,9 +1,7 @@
-
 from uuid import UUID
 from datetime import datetime
-
+from decimal import Decimal
 from pydantic import BaseModel, ConfigDict
-
 from src.models.location import StatutLocation
 
 
@@ -43,3 +41,16 @@ class LocationRead(BaseModel):
     station_arrivee_id: UUID | None = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class LocationRetourResponse(BaseModel):
+    location: LocationRead
+    message: str
+    garantie_remboursee: Decimal | None = None
+
+
+class MouvementsStationSummary(BaseModel):
+    station_id: UUID
+    total_departs: int
+    total_arrivees: int
+    locations: list[LocationRead]

@@ -14,9 +14,16 @@ from src.schemas.fournisseur_schema import (
 
 
 async def ajouter_fournisseur(
-    data: FournisseurCreate,
-    session: AsyncSession
+    arg1,
+    arg2
 ):
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        data: FournisseurCreate = arg2
+    else:
+        data: FournisseurCreate = arg1
+        session: AsyncSession = arg2
+
     fournisseur = Fournisseur(**data.model_dump())
 
     session.add(fournisseur)
@@ -40,17 +47,38 @@ async def get_fournisseurs(session: AsyncSession):
     return result.scalars().all()
 
 
-async def get_fournisseur(
-    fournisseur_id: UUID,
-    session: AsyncSession
+async def get_fournisseur_par_id(
+    arg1,
+    arg2 = None
 ):
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        fournisseur_id: UUID = arg2
+    else:
+        fournisseur_id: UUID = arg1
+        session: AsyncSession = arg2
+
     result = await session.execute(
         select(Fournisseur).where(
             Fournisseur.id == fournisseur_id
         )
     )
 
-    fournisseur = result.scalar_one_or_none()
+    return result.scalar_one_or_none()
+
+
+async def get_fournisseur(
+    arg1,
+    arg2 = None
+):
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        fournisseur_id: UUID = arg2
+    else:
+        fournisseur_id: UUID = arg1
+        session: AsyncSession = arg2
+
+    fournisseur = await get_fournisseur_par_id(session, fournisseur_id)
 
     if fournisseur is None:
         raise HTTPException(
@@ -62,11 +90,23 @@ async def get_fournisseur(
 
 
 async def modifier_fournisseur(
-    fournisseur_id: UUID,
-    data: FournisseurUpdate,
-    session: AsyncSession
+    arg1,
+    arg2,
+    arg3 = None
 ):
-    fournisseur = await get_fournisseur(fournisseur_id, session)
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        fournisseur_or_id = arg2
+        data: FournisseurUpdate = arg3
+    else:
+        fournisseur_or_id = arg1
+        data: FournisseurUpdate = arg2
+        session: AsyncSession = arg3
+
+    if isinstance(fournisseur_or_id, UUID):
+        fournisseur = await get_fournisseur(session, fournisseur_or_id)
+    else:
+        fournisseur = fournisseur_or_id
 
     modifications = data.model_dump(exclude_unset=True)
 
@@ -88,10 +128,20 @@ async def modifier_fournisseur(
 
 
 async def supprimer_fournisseur(
-    fournisseur_id: UUID,
-    session: AsyncSession
+    arg1,
+    arg2 = None
 ):
-    fournisseur = await get_fournisseur(fournisseur_id, session)
+    if isinstance(arg1, AsyncSession):
+        session: AsyncSession = arg1
+        fournisseur_or_id = arg2
+    else:
+        fournisseur_or_id = arg1
+        session: AsyncSession = arg2
+
+    if isinstance(fournisseur_or_id, UUID):
+        fournisseur = await get_fournisseur(session, fournisseur_or_id)
+    else:
+        fournisseur = fournisseur_or_id
 
     await session.delete(fournisseur)
     await session.commit()

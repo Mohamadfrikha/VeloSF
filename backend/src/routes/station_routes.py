@@ -39,6 +39,7 @@ async def create_station(
 
 
 # Consulter toutes les stations : utilisateur authentifié
+@router.get("", response_model=list[StationRead], include_in_schema=False)
 @router.get("/", response_model=list[StationRead])
 async def get_all_stations(
     session: AsyncSession = Depends(get_session),

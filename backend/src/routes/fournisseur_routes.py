@@ -10,8 +10,7 @@ from src.schemas.fournisseur_schema import (
     FournisseurUpdate,
     FournisseurRead
 )
-
-from src.core.auth import get_current_user, require_roles
+from src.core.auth import require_roles
 
 
 router = APIRouter(
@@ -41,7 +40,7 @@ async def ajouter(
 )
 async def lister(
     session: AsyncSession = Depends(get_session),
-    user=Depends(get_current_user)
+    user=Depends(require_roles("ADMIN", "RESPONSABLE"))
 ):
     return await fournisseur_controller.get_fournisseurs(session)
 
@@ -53,7 +52,7 @@ async def lister(
 async def consulter(
     fournisseur_id: UUID,
     session: AsyncSession = Depends(get_session),
-    user=Depends(get_current_user)
+    user=Depends(require_roles("ADMIN", "RESPONSABLE"))
 ):
     return await fournisseur_controller.get_fournisseur(
         fournisseur_id, session
@@ -81,7 +80,7 @@ async def modifier(
 async def supprimer(
     fournisseur_id: UUID,
     session: AsyncSession = Depends(get_session),
-    user=Depends(require_roles("ADMIN"))
+    user=Depends(require_roles("ADMIN", "RESPONSABLE"))
 ):
     return await fournisseur_controller.supprimer_fournisseur(
         fournisseur_id, session

@@ -1,283 +1,244 @@
-# VéloSF Platform
+# VéloSF Platform — Backend API
 
-A smart bicycle rental and station management platform designed for the city of Sfax.
+Plateforme intelligente de location de vélos et de gestion de flotte pour la ville de Sfax (**CycloSfaxcity**).
 
-## Description
+---
 
-VéloSF is a web and mobile platform designed to simplify bicycle rental and fleet management across multiple stations in Sfax.
+## 📌 Présentation du Projet
 
-The platform provides:
+**VéloSF** est un système d'information complet pour la gestion du parc de vélos en libre-service à Sfax. La solution dessert 4 types d'acteurs clés :
 
-- **Bicycle Management:** Manage bicycles, types, suppliers, and maintenance.
-- **Station Management:** Monitor stations, capacities, and bicycle availability.
-- **Rental Management:** Handle subscriptions, temporary cards, bicycle rentals, and returns.
-- **User Management:** Manage administrators, managers, technicians, and subscribers.
-- **Maintenance Management:** Report bicycle breakdowns and schedule repairs.
-- **Fleet Rebalancing:** Organize bicycle transfers between stations using assigned technicians, trucks, and itineraries.
-- **Authentication & Authorization:** Secure access using Keycloak and JWT.
+1. **Responsable du parc** : Gestion des stations, fournisseurs, types de vélos, acquisition et renouvellement du parc, planification des réparations d'atelier, calcul des mouvements et édition des itinéraires et ordres de mission de rééquilibrage.
+2. **Technicien de maintenance & logistique** : Contrôle journalier des vélos en station, déclenchement des réclamations de panne, exécution et clôture des réparations, consultation des ordres de mission assignés, redistribution des vélos (stations pleines ➔ stations vides) et rapatriement des vélos en panne à l'aide des camions de flotte.
+3. **Abonné** : Adhésion annuelle, retrait d'un vélo disponible par carte d'adhésion et code secret, utilisation libre, et restitution à la station la plus proche de la destination.
+4. **Utilisateur occasionnel** : Demande de carte de courte durée (frais d'exploitation + garantie/caution), location d'un vélo disponible, restitution à destination avec remboursement automatique de la caution.
 
-## Tech Stack
+---
 
-| Technology | Purpose |
-|---|---|
-| Flutter | Web and Mobile Frontend |
-| FastAPI | Backend REST API |
-| Python | Backend Programming Language |
-| PostgreSQL | Relational Database |
-| SQLModel | ORM and Data Models |
-| SQLAlchemy | Database Connectivity |
-| Alembic | Database Migrations |
-| asyncpg | Asynchronous PostgreSQL Driver |
-| Keycloak | Authentication and Authorization |
-| python-jose | JWT Verification |
-| Docker & Docker Compose | Containerization and Services |
-| uv | Python Dependency and Environment Management |
-| Pytest | Backend Testing |
+## 🛠️ Stack Technologique
 
-## Project Structure
+| Composant | Technologie | Description |
+| :--- | :--- | :--- |
+| **Framework API** | **FastAPI** (v0.163+) | Framework Python asynchrone haute performance |
+| **Langage** | **Python 3.11+** | Backend REST API |
+| **ORM & Modélisation** | **SQLModel & SQLAlchemy** | Modèles orientés objet & requêtage SQL asynchrone |
+| **Pilote Base de données** | **asyncpg** | Driver asynchrone pour PostgreSQL |
+| **Base de Données** | **PostgreSQL 16** | Base relationnelle transactionnelle (Docker) |
+| **Gestion des Migrations** | **Alembic** | Versioning et migration du schéma de base de données |
+| **Authentification & Rôles** | **Keycloak 25.0 & python-jose** | OpenID Connect, OAuth2 et validation JWT |
+| **Gestionnaire de Packages** | **uv** | Outil ultra-rapide de gestion d'environnement virtuel Python |
+| **Tests Automatisés** | **Pytest & pytest-asyncio** | Tests unitaires des services et tests d'intégration des endpoints API |
+| **Conteneurs** | **Docker & Docker Compose** | Orchestration locale PostgreSQL & Keycloak |
+
+---
+
+## 🏛️ Architecture du Projet
+
+Le backend adopte une architecture modulaire en couches strictes :
 
 ```text
-VéloSF/
-│
-├── backend/
-│   ├── .venv/
-│   ├── src/
-│   │   ├── main.py
-│   │   ├── config/
-│   │   │   └── database.py
-│   │   ├── models/
-│   │   ├── schemas/
-│   │   ├── routers/
-│   │   ├── services/
-│   │   ├── repositories/
-│   │   └── integrations/
-│   │       ├── keycloak/
-│   │       └── ai/
-│   │
-│   ├── alembic/
-│   │   └── versions/
-│   ├── alembic.ini
-│   ├── .env
-│   ├── pyproject.toml
-│   └── uv.lock
-│
-├── docker/
-│   └── postgres/
-│       └── init.sql
-│
-├── frontend/
-│
-├── docker-compose.yml
-└── README.md
+backend/
+├── src/
+│   ├── main.py                  # Point d'entrée FastAPI & inclusion des routes
+│   ├── config/
+│   │   ├── database.py          # Moteur asynchrone & Session SQLAlchemy
+│   │   ├── keycloak.py          # Configuration OIDC & Realm Keycloak
+│   │   └── cors.py              # Middleware CORS
+│   ├── core/
+│   │   └── auth.py              # Décodage JWT & dépendance require_roles()
+│   ├── integrations/
+│   │   └── keycloak/            # Synchronisation Admin Keycloak (techniciens)
+│   ├── models/                  # Modèles de données SQLModel (tables PostgreSQL)
+│   │   ├── station.py
+│   │   ├── fournisseur.py
+│   │   ├── type_velo.py
+│   │   ├── velo.py
+│   │   ├── utilisateur.py
+│   │   ├── carte_abonnement.py
+│   │   ├── location.py
+│   │   ├── paiement.py
+│   │   ├── reclamation.py
+│   │   ├── reparation.py
+│   │   ├── camion.py
+│   │   ├── itineraire.py
+│   │   ├── mission.py
+│   │   ├── etape_mission.py
+│   │   └── transfert_velo.py
+│   ├── schemas/                 # Schémas de validation Pydantic (Create, Update, Read)
+│   ├── services/                # Logique métier & accès aux données
+│   ├── controllers/             # Contrôles de validation, gestion des erreurs HTTP
+│   └── routes/                  # Contrôleurs d'API REST (endpoints sécurisés)
+├── tests/
+│   ├── conftest.py              # Fixtures Pytest, DB de test in-memory, clients Keycloak
+│   ├── unit/                    # 16 tests unitaires sur tous les services
+│   └── integration/             # 16 tests d'intégration API & matrice de permissions
+├── alembic/                     # Migrations de schéma
+├── scripts/
+│   └── seed.sql                 # Données de test initiales Sfax
+├── pyproject.toml               # Dépendances du projet
+└── docker-compose.yml           # Déploiement PostgreSQL & Keycloak
 ```
 
-## Getting Started
+---
 
-### Prerequisites
+## 🔐 Matrice des Rôles & Autorisations (Keycloak)
 
-Make sure you have installed:
+Le système implémente le contrôle d'accès basé sur les rôles (RBAC) conforme aux spécifications :
 
-- Python 3.11 or higher
-- uv
-- Docker Desktop
-- Git
+| Ressource | Endpoint | RESPONSABLE | TECHNICIEN | ABONNE | UTILISATEUR_OCCASIONNEL |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **Stations** | `POST/PUT/DELETE /api/stations` | ✅ | ❌ | ❌ | ❌ |
+| | `GET /api/stations` | ✅ | ✅ | ✅ | ✅ |
+| **Fournisseurs** | `/api/fournisseurs` | ✅ | ❌ | ❌ | ❌ |
+| **Types Vélos** | `POST/PUT/DELETE /api/types-velos` | ✅ | ❌ | ❌ | ❌ |
+| | `GET /api/types-velos` | ✅ | ✅ | ✅ | ✅ |
+| **Vélos** | `POST/PUT/DELETE /api/velos` | ✅ | ❌ | ❌ | ❌ |
+| | `GET /api/velos` | ✅ | ✅ | ✅ | ✅ |
+| **Réclamations** | `POST /api/reclamations` (déclarer panne) | ✅ | ✅ | ❌ | ❌ |
+| | `GET /api/reclamations` | ✅ | ✅ | ❌ | ❌ |
+| **Réparations** | `POST /api/reparations` (planifier) | ✅ | ❌ | ❌ | ❌ |
+| | `PUT /api/reparations/{id}` (exécuter/terminer) | ✅ | ✅ | ❌ | ❌ |
+| | `GET /api/reparations` | ✅ | ✅ | ❌ | ❌ |
+| **Cartes** | `POST /api/cartes/temporaire` | ✅ | ✅ | ✅ | ✅ *(Public)* |
+| | `POST/PUT /api/cartes` (abonnements) | ✅ | ❌ | ❌ | ❌ |
+| **Locations** | `POST /api/locations` (emprunter vélo) | ✅ | ❌ | ✅ | ✅ |
+| | `PATCH /api/locations/{id}/retour` | ✅ | ✅ | ✅ | ✅ |
+| | `GET /api/locations/mouvements` (flux) | ✅ | ❌ | ❌ | ❌ |
+| **Paiements** | `POST /api/paiements/rembourser-caution` | ✅ | ❌ | ❌ | ❌ |
+| **Itinéraires** | `POST/PUT/DELETE /api/itineraires` | ✅ | ❌ | ❌ | ❌ |
+| | `GET /api/itineraires` | ✅ | ✅ | ❌ | ❌ |
+| **Camions** | `POST/PUT/DELETE /api/camions` | ✅ | ❌ | ❌ | ❌ |
+| | `GET /api/camions` | ✅ | ✅ | ❌ | ❌ |
+| **Missions** | `POST/DELETE /api/missions` | ✅ | ❌ | ❌ | ❌ |
+| | `GET /api/missions/mes-missions` | ✅ | ✅ | ❌ | ❌ |
+| | `PUT /api/missions/{id}` | ✅ | ✅ | ❌ | ❌ |
+| **Transferts**| `POST /api/transferts-velos` | ✅ | ✅ | ❌ | ❌ |
 
-### 1. Clone the Repository
+---
 
-```bash
-git clone <repository-url>
-cd VéloSF
-```
+## 🚀 Guide de Démarrage
 
-### 2. Start PostgreSQL and Keycloak
+### 1. Prérequis
+- Python 3.11+
+- [uv](https://docs.astral.sh/uv/) installé
+- Docker & Docker Compose
 
-From the project root directory:
+### 2. Démarrer les services Docker (PostgreSQL & Keycloak)
+
+Depuis la racine du projet :
 
 ```bash
 docker compose up -d
 ```
 
-### 3. Verify Docker Containers
-
+Vérifier l'état des conteneurs :
 ```bash
 docker compose ps
 ```
+- PostgreSQL : port `5432`
+- Keycloak : port `4000` (console admin : `admin` / `admin`)
 
-### 4. View Container Logs
+### 3. Installer les dépendances du Backend
 
-```bash
-docker compose logs -f
-```
-
-### 5. Configure Backend Environment
-
-Navigate to the backend directory:
+Naviguer dans le dossier `backend` :
 
 ```bash
 cd backend
-```
-
-Create a `.env` file:
-
-```env
-DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/velosf
-```
-
-Make sure the database credentials and port match your `docker-compose.yml` configuration.
-
-### 6. Install Backend Dependencies
-
-```bash
 uv sync
 ```
 
-This command automatically:
+### 4. Configuration de l'environnement (`.env`)
 
-1. Creates the `.venv` virtual environment if it does not exist.
-2. Installs dependencies declared in `pyproject.toml`.
-3. Uses `uv.lock` to ensure consistent dependency versions.
+Vérifier la présence du fichier `backend/.env` :
 
-No manual virtual environment activation is required.
-
-### 7. Test PostgreSQL Connection
-
-```bash
-docker exec -it velosf-postgres psql -U postgres -d velosf
+```env
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/velosf
+KEYCLOAK_URL=http://localhost:4000
+KEYCLOAK_REALM=velosf
+KEYCLOAK_CLIENT_ID=velosf-web
+KEYCLOAK_ADMIN_CLIENT_ID=admin-cli
+KEYCLOAK_ADMIN_CLIENT_SECRET=admin
 ```
 
-To exit PostgreSQL:
-
-```sql
-\q
-```
-
-### 8. Database Migrations (Alembic)
-
-VéloSF uses Alembic to manage database schema changes and SQLModel migrations.
-
-All commands must be executed from the `backend` directory.
-
-**1. Check the current database migration**
-
-```bash
-uv run alembic current
-```
-
-**2. Generate the initial migration**
-
-```bash
-uv run alembic revision --autogenerate -m "Initial database schema"
-```
-
-This command automatically detects changes in SQLModel models and generates a migration file inside `alembic/versions/`.
-
-**3. Apply migrations to the database**
+### 5. Appliquer les migrations de base de données
 
 ```bash
 uv run alembic upgrade head
 ```
 
-**Useful Alembic Commands**
+### 6. Charger les données initiales de test
 
-| Command | Description |
-|---|---|
-| `uv run alembic current` | Display the current database revision |
-| `uv run alembic history` | Display migration history |
-| `uv run alembic revision --autogenerate -m "message"` | Generate a migration |
-| `uv run alembic upgrade head` | Apply all pending migrations |
-| `uv run alembic downgrade -1` | Roll back the last migration |
-
-**Note:** Always review generated migration files before applying them. Make sure PostgreSQL is running and all SQLModel models are imported before generating migrations.
-
-### 9. Run the FastAPI Server
-
-From the `backend` directory:
-
-```bash
-uv run uvicorn src.main:app --reload
-```
-
-The `--reload` option automatically restarts the server when source files change.
-
-### 10. Access the API
-
-Once the server is running:
-
-- **API Base URL:** http://127.0.0.1:8000
-- **Swagger UI:** http://127.0.0.1:8000/docs
-- **ReDoc:** http://127.0.0.1:8000/redoc
-- **OpenAPI JSON:** http://127.0.0.1:8000/openapi.json
-
-### 11. Access Keycloak
-
-Keycloak administration console:
-
-http://localhost:8080
-
-Development credentials (if configured in Docker Compose):
-
-- Username: `admin`
-- Password: `admin123`
-
-## Useful Commands
-
-| Command | Description |
-|---|---|
-| `uv sync` | Install and synchronize dependencies |
-| `uv add package_name` | Add a dependency |
-| `uv remove package_name` | Remove a dependency |
-| `uv run pytest` | Run backend tests |
-| `uv run uvicorn src.main:app --reload` | Start FastAPI |
-| `docker compose up -d` | Start Docker services |
-| `docker compose down` | Stop Docker services |
-| `docker compose ps` | Check container status |
-| `uv run alembic upgrade head` | Apply database migrations |
-
-To stop the FastAPI server, press `CTRL + C` in the terminal.
-
----
-
-## Initialisation de la base de données
-
-### 1. Insérer les données de test
-
-Exécuter la commande suivante depuis le dossier `backend` pour importer les données initiales depuis `scripts/seed.sql` :
+Depuis le dossier `backend` :
 
 ```powershell
 Get-Content .\scripts\seed.sql -Raw | docker exec -i velosf-postgres psql -U postgres -d velosf
 ```
 
-### 2. Accéder à PostgreSQL
+---
 
-Pour ouvrir le terminal PostgreSQL :
+## 🧪 Exécution des Tests Automatisés
 
+Le backend inclut une suite complète de **32 tests** (16 tests unitaires et 16 tests d'intégration API avec validation de la matrice de sécurité) :
+
+### Lancer tous les tests :
 ```powershell
-docker exec -it velosf-postgres psql -U postgres -d velosf
+uv run python -m pytest tests -v
 ```
 
-### 3. Vérifier les données insérées
-
-Exécuter les requêtes SQL suivantes :
-
-```sql
-SELECT * FROM utilisateurs;
-SELECT * FROM stations;
-SELECT * FROM velos;
-SELECT * FROM locations;
-SELECT * FROM missions;
+### Lancer uniquement les tests unitaires :
+```powershell
+uv run python -m pytest tests\unit -v
 ```
 
-### 4. Quitter PostgreSQL
-
-```sql
-\q
+### Lancer uniquement les tests d'intégration :
+```powershell
+uv run python -m pytest tests\integration -v
 ```
 
-**Remarque :** Le script `seed.sql` contient des données de test. Il doit être exécuté après l'application des migrations Alembic. Il est destiné à une première initialisation de la base de données et ne doit pas être exécuté plusieurs fois sur la même base.
-
+### Tester spécifiquement la matrice de sécurité des 4 rôles :
+```powershell
+uv run python -m pytest tests\integration\test_roles_keycloak_api.py -v
+```
 
 ---
 
-**Note:** `.venv/` and `.env` should not be committed to Git. Keep `pyproject.toml` and `uv.lock` in the repository so that all team members can reproduce the same Python environment.
+## 🌐 Démarrage du Serveur FastAPI
 
-**Development Team – VéloSF Platform**
+Pour lancer le serveur de développement avec rechargement automatique :
+
+```powershell
+uv run uvicorn src.main:app --reload --port 8000
+```
+
+### Accès à la documentation interactive :
+- **Swagger UI** : [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
+- **ReDoc** : [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc)
+- **Spécification OpenAPI JSON** : [http://127.0.0.1:8000/openapi.json](http://127.0.0.1:8000/openapi.json)
+
+---
+
+## 📝 Résumé des Endpoints Principaux
+
+### 🚲 Vélos & Stations
+- `GET /api/stations/` : Liste de toutes les stations
+- `POST /api/stations/` : Création de station (*Responsable*)
+- `GET /api/velos/` : Liste des vélos (filtrage par statut, type, station)
+- `POST /api/velos/` : Acquisition d'un nouveau vélo (*Responsable*)
+- `POST /api/fournisseurs/` : Enregistrement d'un fournisseur (*Responsable*)
+
+### 🔧 Maintenance & Réclamations
+- `POST /api/reclamations/` : Déclarer un vélo en panne (*Technicien/Responsable*)
+- `POST /api/reparations/` : Planifier une intervention (*Responsable*)
+- `PUT /api/reparations/{id}` : Mettre à jour / clore la réparation (*Technicien*)
+
+### 💳 Cartes & Locations
+- `POST /api/cartes/temporaire` : Demande de carte courte durée avec calcul caution + frais
+- `POST /api/locations/` : Retrait d'un vélo disponible (associé à la carte)
+- `PATCH /api/locations/{id}/retour` : Restitution en station d'arrivée & remboursement caution
+
+### 🚚 Logistique, Itinéraires & Missions
+- `GET /api/locations/mouvements` : Statistiques de flux des stations (*Responsable*)
+- `POST /api/itineraires/` : Planification d'un itinéraire de collecte/dépôt (*Responsable*)
+- `POST /api/missions/` : Création d'un ordre de mission avec étapes (*Responsable*)
+- `GET /api/missions/mes-missions` : Missions assignées au technicien connecté (*Technicien*)
+- `POST /api/transferts-velos/` : Enregistrement du déplacement de vélos (*Technicien*)
