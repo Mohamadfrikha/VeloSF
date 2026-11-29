@@ -2,7 +2,7 @@ from uuid import UUID
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from src.schemas.carte_abonnement_schema import CarteAbonnementRead
 
@@ -59,7 +59,24 @@ class InscriptionCreate(BaseModel):
     telephone: str | None = Field(default=None, min_length=8, max_length=8)
     cin: str | None = Field(default=None, min_length=8, max_length=8)
     type_choisi: Literal["ABONNEMENT", "OCCASIONNEL"] = "ABONNEMENT"
-    keycloak_id: str | None = None
+    # Si fourni, un compte Keycloak est créé pour permettre la connexion.
+    # (L'identifiant Keycloak n'est jamais accepté depuis le client.)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def password_policy(cls, value: str | None):
+        if value is None:
+            return value
+        if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
+            raise ValueError(
+                "Le mot de passe doit contenir au moins une lettre et un chiffre"
+            )
+        return value
+
+
+class MotDePasseOublie(BaseModel):
+    email: EmailStr
 
 
 class InscriptionResponse(BaseModel):

@@ -158,7 +158,22 @@ KEYCLOAK_REALM=velosf
 KEYCLOAK_CLIENT_ID=velosf-web
 KEYCLOAK_ADMIN_CLIENT_ID=admin-cli
 KEYCLOAK_ADMIN_CLIENT_SECRET=admin
+
+# Optionnel
+CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+PASSWORD_RESET_REDIRECT_URI=http://localhost:3000/login
+AUTH_DEV_TOKENS_ENABLED=false
 ```
+
+Le fichier `.env` est chargé automatiquement au démarrage (`python-dotenv`).
+
+**Sécurité de l'authentification**
+
+- Toute route protégée exige un access token Keycloak valide (signature RS256, expiration, émetteur du realm, `typ=Bearer`, client autorisé). Jeton absent, invalide ou expiré : réponse **401** avec l'en-tête `WWW-Authenticate`.
+- Un abonné ou un utilisateur occasionnel n'accède qu'à ses propres cartes, locations et paiements (`/api/cartes/mes-cartes`, `/api/locations/mes-locations`) ; le personnel accède à tout.
+- Les jetons factices `test-*` / `demo-*` sont **refusés** sauf si `AUTH_DEV_TOKENS_ENABLED=true` (développement local uniquement). Les tests Pytest n'en ont pas besoin : ils remplacent la dépendance `get_current_user`.
+- L'inscription avec mot de passe (`POST /api/utilisateurs/inscription`) et le mot de passe oublié (`POST /api/utilisateurs/mot-de-passe-oublie`) utilisent le client d'administration Keycloak : `KEYCLOAK_ADMIN_CLIENT_SECRET` doit être valide (rôles `manage-users` et `view-users`), et le serveur SMTP du realm doit être configuré pour l'envoi d'emails.
+- En développement, `docker compose up -d` démarre aussi **Mailpit** (SMTP de test) : les emails envoyés par Keycloak s'affichent sur http://localhost:8025. Dans la console Keycloak, *Realm settings → Email* : hôte `mailpit`, port `1025`, expéditeur `noreply@velosf.tn`, sans SSL/StartTLS ni authentification.
 
 ### 5. Appliquer les migrations de base de données
 

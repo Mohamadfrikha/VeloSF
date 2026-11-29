@@ -1,44 +1,88 @@
 import axios from 'axios';
+import { authService } from '../services/authService';
 
-// When running in Vite dev mode, '/api' is proxied to 'http://127.0.0.1:8000/api'
+// En développement, '/api' est relayé vers FastAPI (http://127.0.0.1:8000) par Vite.
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
-  headers: {
-    'Content-Type': 'application/json',
-  },
-  timeout: 10000,
+  headers: { 'Content-Type': 'application/json' },
+  timeout: 15_000,
 });
 
-api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('velosf_token');
-    const role = localStorage.getItem('velosf_role');
+export class SessionExpiredError extends Error {
+  constructor() {
+    super('Votre session a expiré. Veuillez vous reconnecter.');
+    this.code = 'SESSION_EXPIRED';
+    this.userMessage = this.message;
+  }
+}
 
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    } else if (role) {
-      config.headers.Authorization = `Bearer test-${role.toLowerCase()}`;
-    } else {
-      // Default to occasionnel visitor bearer token so public pages (landing, station preview) can load
-      config.headers.Authorization = `Bearer test-utilisateur_occasionnel`;
-    }
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
+const detailToMessage = (detail) => {
+  if (!detail) return null;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    // Erreurs de validation Pydantic
+    return detail
+      .map((d) => d?.msg?.replace(/^Value error, /, ''))
+      .filter(Boolean)
+      .join(' · ');
+  }
+  return null;
+};
+
+/**
+ * Jeton attaché à chaque requête. Les appels publics passent { skipAuth: true }.
+ * Un jeton expiré est rafraîchi AVANT l'envoi ; sans session valide, la requête
+ * n'est pas envoyée (évite un 401 inutile) et la session est close.
+ */
+api.interceptors.request.use(async (config) => {
+  if (config.skipAuth) return config;
+  const token = await authService.getValidAccessToken();
+  if (!token) {
+    authService.expire();
+    throw new SessionExpiredError();
+  }
+  config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
 
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    const message =
-      error.response?.data?.detail || error.message || 'Une erreur est survenue';
-    console.error('API Error:', {
-      url: error.config?.url,
-      status: error.response?.status,
-      message,
-    });
-    return Promise.reject({ ...error, userMessage: message });
+  async (error) => {
+    if (error instanceof SessionExpiredError) return Promise.reject(error);
+
+    const { config, response } = error;
+
+    // 401 du backend : jeton révoqué ou horloge décalée. Un seul nouvel essai
+    // après rafraîchissement, sinon la session est close.
+    if (response?.status === 401 && config && !config.skipAuth && !config._retried) {
+      try {
+        const token = await authService.refresh();
+        if (token) {
+          config._retried = true;
+          config.headers.Authorization = `Bearer ${token}`;
+          return api(config);
+        }
+      } catch {
+        /* erreur réseau pendant le rafraîchissement */
+      }
+      authService.expire();
+      return Promise.reject(new SessionExpiredError());
+    }
+
+    let message = detailToMessage(response?.data?.detail);
+    if (!message) {
+      if (response?.status === 403) message = "Vous n'avez pas la permission d'effectuer cette action.";
+      else if (response?.status === 404) message = 'Ressource introuvable.';
+      else if (response?.status >= 500) message = 'Le serveur a rencontré une erreur. Réessayez plus tard.';
+      else if (!response) message = 'Serveur injoignable. Vérifiez votre connexion.';
+      else message = 'Une erreur est survenue.';
+    }
+    error.userMessage = message;
+    return Promise.reject(error);
   }
 );
+
+export const errorMessage = (err, fallback = 'Une erreur est survenue.') =>
+  err?.userMessage || err?.message || fallback;
 
 export default api;

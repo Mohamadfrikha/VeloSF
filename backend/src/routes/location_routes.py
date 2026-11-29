@@ -6,7 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.database import get_session
 from src.controllers import location_controller
-from src.core.auth import get_current_user, require_roles
+from src.core.access import ensure_carte_access, ensure_location_access
+from src.core.auth import get_current_db_user, get_current_user, require_roles
+from src.services import carte_abonnement_service, location_service
 from src.schemas.location_schema import (
     LocationCreate,
     LocationUpdate,
@@ -35,7 +37,19 @@ async def create(
         require_roles("ABONNE", "UTILISATEUR_OCCASIONNEL", "RESPONSABLE", "ADMIN")
     )
 ):
+    # Un abonné / occasionnel ne peut louer qu'avec sa propre carte
+    carte = await carte_abonnement_service.get_by_id(session, data.carte_id)
+    await ensure_carte_access(session, current_user, carte)
     return await location_controller.create_controller(data, session)
+
+
+# Mes locations (abonné / occasionnel connecté)
+@router.get("/mes-locations", response_model=list[LocationRead])
+async def get_mes_locations(
+    session: AsyncSession = Depends(get_session),
+    db_user=Depends(get_current_db_user),
+):
+    return await location_service.get_by_utilisateur(session, db_user.id)
 
 
 # Consulter les mouvements de location des stations (US15 - RESPONSABLE, ADMIN)
@@ -74,7 +88,9 @@ async def get(
     session: AsyncSession = Depends(get_session),
     current_user: dict = Depends(get_current_user)
 ):
-    return await location_controller.get_controller(obj_id, session)
+    location = await location_controller.get_controller(obj_id, session)
+    await ensure_location_access(session, current_user, location)
+    return location
 
 
 # Modifier une location : ADMIN ou RESPONSABLE
@@ -102,6 +118,8 @@ async def retourner_velo(
         require_roles("ABONNE", "UTILISATEUR_OCCASIONNEL", "RESPONSABLE", "ADMIN", "TECHNICIEN")
     )
 ):
+    location = await location_controller.get_controller(obj_id, session)
+    await ensure_location_access(session, current_user, location)
     return await location_controller.retourner_velo_controller(
         obj_id,
         data.station_arrivee_id,

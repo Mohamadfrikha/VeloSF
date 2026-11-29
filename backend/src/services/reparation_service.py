@@ -20,7 +20,8 @@ async def create(session: AsyncSession, data: ReparationCreate):
     rec_statement = select(Reclamation).where(Reclamation.id == data.reclamation_id)
     rec_result = await session.execute(rec_statement)
     rec = rec_result.scalar_one_or_none()
-    if rec:
+    # Une réparation annulée (réclamation rejetée) ne met pas le vélo en atelier
+    if rec and reparation.statut != StatutReparation.ANNULEE:
         velo_statement = select(Velo).where(Velo.id == rec.velo_id)
         velo_result = await session.execute(velo_statement)
         velo = velo_result.scalar_one_or_none()

@@ -5,7 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.database import get_session
 from src.controllers import paiement_controller
+from src.core.access import ensure_location_access
 from src.core.auth import get_current_user, require_roles
+from src.services import location_service
 from src.schemas.paiement_schema import (
     PaiementCreate,
     PaiementUpdate,
@@ -66,6 +68,8 @@ async def get_by_location(
     session: AsyncSession = Depends(get_session),
     user=Depends(get_current_user)
 ):
+    location = await location_service.get_by_id(session, location_id)
+    await ensure_location_access(session, user, location)
     return await paiement_controller.get_by_location_controller(
         location_id, session
     )
@@ -80,7 +84,10 @@ async def get_one(
     session: AsyncSession = Depends(get_session),
     user=Depends(get_current_user)
 ):
-    return await paiement_controller.get_controller(obj_id, session)
+    paiement = await paiement_controller.get_controller(obj_id, session)
+    location = await location_service.get_by_id(session, paiement.location_id)
+    await ensure_location_access(session, user, location)
+    return paiement
 
 
 @router.put(

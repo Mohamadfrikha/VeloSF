@@ -77,7 +77,7 @@ async def update_station(
     )
 
 
-# Supprimer : ADMIN uniquement
+# Supprimer : ADMIN ou RESPONSABLE (matrice des rôles du README)
 @router.delete(
     "/{station_id}",
     status_code=status.HTTP_204_NO_CONTENT
@@ -85,7 +85,7 @@ async def update_station(
 async def delete_station(
     station_id: UUID,
     session: AsyncSession = Depends(get_session),
-    current_user: dict = Depends(require_roles("ADMIN"))
+    current_user: dict = Depends(require_roles("ADMIN", "RESPONSABLE"))
 ):
     await station_controller.delete_station_controller(
         station_id, session

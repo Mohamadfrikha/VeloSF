@@ -1,6 +1,9 @@
+import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+import httpx
+
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.database import get_session
@@ -11,10 +14,14 @@ from src.schemas.utilisateur_schema import (
     TechnicienCreate,
     TechnicienUpdate,
     InscriptionCreate,
-    InscriptionResponse
+    InscriptionResponse,
+    MotDePasseOublie
 )
 from src.controllers import utilisateur_controller
 from src.core.auth import get_current_user, require_roles
+from src.integrations.keycloak import keycloak_service
+
+logger = logging.getLogger(__name__)
 
 
 router = APIRouter(
@@ -34,6 +41,31 @@ async def inscription(
     session: AsyncSession = Depends(get_session)
 ):
     return await utilisateur_controller.inscrire_controller(data, session)
+
+
+# Mot de passe oublié : Keycloak envoie l'email de réinitialisation.
+# La réponse est identique que le compte existe ou non (pas d'énumération).
+@router.post(
+    "/mot-de-passe-oublie",
+    status_code=status.HTTP_202_ACCEPTED
+)
+async def mot_de_passe_oublie(data: MotDePasseOublie):
+    try:
+        await keycloak_service.send_password_reset_email(str(data.email))
+    except HTTPException as exc:
+        if exc.status_code == 503:
+            raise
+        logger.error("Réinitialisation du mot de passe impossible : %s", exc.detail)
+    except httpx.HTTPError as exc:
+        logger.error("Serveur Keycloak injoignable : %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Service d'authentification indisponible, réessayez plus tard"
+        )
+    return {
+        "message": "Si un compte correspond à cette adresse, un email de "
+                   "réinitialisation vient d'être envoyé."
+    }
 
 
 # Consulter mon profil (US1, US2)

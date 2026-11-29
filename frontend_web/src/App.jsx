@@ -1,127 +1,120 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
-import { ProtectedRoute } from './components/common/ProtectedRoute';
-import { Sidebar } from './components/common/Sidebar';
+import { GuestRoute, ProtectedRoute } from './components/routing/RouteGuards';
+import { StaffLayout } from './layouts/StaffLayout';
+import { ClientLayout } from './layouts/ClientLayout';
+import { ROLES } from './utils/constants';
 
-// Public Pages
-import { LandingPage } from './pages/LandingPage';
-import { LoginPage } from './pages/LoginPage';
-import { RegisterPage } from './pages/RegisterPage';
-
-// Portal Pages
-import { DashboardPage } from './pages/DashboardPage';
-import { VelosPage } from './pages/VelosPage';
-import { StationsPage } from './pages/StationsPage';
-import { LocationsPage } from './pages/LocationsPage';
-import { ReparationsPage } from './pages/ReparationsPage';
-import { MissionsPage } from './pages/MissionsPage';
-import { CartesPage } from './pages/CartesPage';
+// Public
+import { HomePage } from './pages/public/HomePage';
+import { ShortTermCardPage } from './pages/public/ShortTermCardPage';
+// Authentification
+import { LoginPage } from './pages/auth/LoginPage';
+import { CardLoginPage } from './pages/auth/CardLoginPage';
+import { RegisterPage } from './pages/auth/RegisterPage';
+import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
+// Responsable
+import { DashboardPage } from './pages/responsable/DashboardPage';
+import { VelosPage } from './pages/responsable/VelosPage';
+import { StationsPage as ResponsableStationsPage } from './pages/responsable/StationsPage';
+import { FournisseursPage } from './pages/responsable/FournisseursPage';
+import { ItinerairesPage } from './pages/responsable/ItinerairesPage';
+import { MissionsPage } from './pages/responsable/MissionsPage';
+import { MouvementsPage } from './pages/responsable/MouvementsPage';
+import { ReclamationsPage } from './pages/responsable/ReclamationsPage';
+// Technicien
 import { TechnicienDashboardPage } from './pages/technicien/TechnicienDashboardPage';
-import { AbonneDashboardPage } from './pages/abonne/AbonneDashboardPage';
-import { OccasionnelDashboardPage } from './pages/occasionnel/OccasionnelDashboardPage';
+import { ControleJournalierPage } from './pages/technicien/ControleJournalierPage';
+import { TechReclamationsPage } from './pages/technicien/TechReclamationsPage';
+import { TechMissionsPage } from './pages/technicien/TechMissionsPage';
+import { MissionExecutionPage } from './pages/technicien/MissionExecutionPage';
+// Abonné / occasionnel
+import { StationsPage as ClientStationsPage } from './pages/client/StationsPage';
+import { StationVelosPage } from './pages/client/StationVelosPage';
+import { LocationPage } from './pages/client/LocationPage';
+import { ComptePage } from './pages/client/ComptePage';
 
-// Layout wrapper for authenticated portals
-const PortalLayout = ({ children }) => {
-  return (
-    <div className="flex min-h-screen bg-slate-50 font-sans">
-      <Sidebar />
-      <main className="flex-1 flex flex-col overflow-y-auto">
-        {children}
-      </main>
-    </div>
-  );
-};
+const guest = (page) => <GuestRoute>{page}</GuestRoute>;
 
 function App() {
   return (
-    <AuthProvider>
-      <Router>
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <AuthProvider>
         <Routes>
-          {/* Public Routes */}
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
+          {/* Pages publiques */}
+          <Route path="/" element={<HomePage />} />
+          <Route path="/carte-courte-duree" element={<ShortTermCardPage />} />
 
-          {/* Espace Responsable (Full Management) */}
+          {/* Authentification : inaccessible une fois connecté */}
+          <Route path="/login" element={guest(<LoginPage />)} />
+          <Route path="/login/carte" element={guest(<CardLoginPage />)} />
+          <Route path="/inscription" element={guest(<RegisterPage />)} />
+          <Route path="/mot-de-passe-oublie" element={guest(<ForgotPasswordPage />)} />
+          <Route path="/register" element={<Navigate to="/inscription" replace />} />
+
+          {/* Espace responsable */}
           <Route
-            path="/responsable/*"
+            path="/responsable"
             element={
-              <ProtectedRoute allowedRoles={['RESPONSABLE']}>
-                <PortalLayout>
-                  <Routes>
-                    <Route path="dashboard" element={<DashboardPage />} />
-                    <Route path="velos" element={<VelosPage />} />
-                    <Route path="stations" element={<StationsPage />} />
-                    <Route path="locations" element={<LocationsPage />} />
-                    <Route path="reparations" element={<ReparationsPage />} />
-                    <Route path="missions" element={<MissionsPage />} />
-                    <Route path="cartes" element={<CartesPage />} />
-                    <Route path="*" element={<Navigate to="dashboard" replace />} />
-                  </Routes>
-                </PortalLayout>
+              <ProtectedRoute roles={[ROLES.RESPONSABLE]}>
+                <StaffLayout />
               </ProtectedRoute>
             }
-          />
+          >
+            <Route index element={<DashboardPage />} />
+            <Route path="velos" element={<VelosPage />} />
+            <Route path="stations" element={<ResponsableStationsPage />} />
+            <Route path="fournisseurs" element={<FournisseursPage />} />
+            <Route path="itineraires" element={<ItinerairesPage />} />
+            <Route path="missions" element={<MissionsPage />} />
+            <Route path="mouvements" element={<MouvementsPage />} />
+            <Route path="reclamations" element={<ReclamationsPage />} />
+            <Route path="*" element={<Navigate to="/responsable" replace />} />
+          </Route>
 
-          {/* Espace Technicien (Atelier & Régulation) */}
+          {/* Espace technicien */}
           <Route
-            path="/technicien/*"
+            path="/technicien"
             element={
-              <ProtectedRoute allowedRoles={['TECHNICIEN', 'RESPONSABLE']}>
-                <PortalLayout>
-                  <Routes>
-                    <Route path="dashboard" element={<TechnicienDashboardPage />} />
-                    <Route path="reparations" element={<ReparationsPage />} />
-                    <Route path="missions" element={<MissionsPage />} />
-                    <Route path="velos" element={<VelosPage />} />
-                    <Route path="*" element={<Navigate to="dashboard" replace />} />
-                  </Routes>
-                </PortalLayout>
+              <ProtectedRoute roles={[ROLES.TECHNICIEN]}>
+                <StaffLayout />
               </ProtectedRoute>
             }
-          />
+          >
+            <Route index element={<TechnicienDashboardPage />} />
+            <Route path="controle" element={<ControleJournalierPage />} />
+            <Route path="reclamations" element={<TechReclamationsPage />} />
+            <Route path="missions" element={<TechMissionsPage />} />
+            <Route path="missions/:missionId" element={<MissionExecutionPage />} />
+            <Route path="*" element={<Navigate to="/technicien" replace />} />
+          </Route>
 
-          {/* Espace Abonné (Réservation, Déverrouillage, Carte) */}
+          {/* Espace abonné / utilisateur occasionnel */}
           <Route
-            path="/abonne/*"
+            path="/espace"
             element={
-              <ProtectedRoute allowedRoles={['ABONNE', 'RESPONSABLE']}>
-                <PortalLayout>
-                  <Routes>
-                    <Route path="dashboard" element={<AbonneDashboardPage />} />
-                    <Route path="stations" element={<StationsPage />} />
-                    <Route path="velos" element={<VelosPage />} />
-                    <Route path="trajets" element={<LocationsPage />} />
-                    <Route path="*" element={<Navigate to="dashboard" replace />} />
-                  </Routes>
-                </PortalLayout>
+              <ProtectedRoute roles={[ROLES.ABONNE, ROLES.OCCASIONNEL]}>
+                <ClientLayout />
               </ProtectedRoute>
             }
-          />
+          >
+            <Route index element={<Navigate to="stations" replace />} />
+            <Route path="stations" element={<ClientStationsPage />} />
+            <Route path="stations/:stationId" element={<StationVelosPage />} />
+            <Route path="location" element={<LocationPage />} />
+            <Route path="compte" element={<ComptePage />} />
+            <Route path="*" element={<Navigate to="/espace/stations" replace />} />
+          </Route>
 
-          {/* Espace Utilisateur Occasionnel (Pass Découverte) */}
-          <Route
-            path="/occasionnel/*"
-            element={
-              <ProtectedRoute allowedRoles={['UTILISATEUR_OCCASIONNEL', 'RESPONSABLE']}>
-                <PortalLayout>
-                  <Routes>
-                    <Route path="dashboard" element={<OccasionnelDashboardPage />} />
-                    <Route path="stations" element={<StationsPage />} />
-                    <Route path="velos" element={<VelosPage />} />
-                    <Route path="*" element={<Navigate to="dashboard" replace />} />
-                  </Routes>
-                </PortalLayout>
-              </ProtectedRoute>
-            }
-          />
+          {/* Anciennes adresses */}
+          <Route path="/abonne/*" element={<Navigate to="/espace/stations" replace />} />
+          <Route path="/occasionnel/*" element={<Navigate to="/espace/stations" replace />} />
 
-          {/* Default fallback */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </Router>
-    </AuthProvider>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
 

@@ -44,6 +44,18 @@ async def get_all(session: AsyncSession):
     return result.scalars().all()
 
 
+# Locations rattachées aux cartes d'un utilisateur (les plus récentes d'abord)
+async def get_by_utilisateur(session: AsyncSession, utilisateur_id: UUID):
+    statement = (
+        select(Location)
+        .join(CarteAbonnement, CarteAbonnement.id == Location.carte_id)
+        .where(CarteAbonnement.utilisateur_id == utilisateur_id)
+        .order_by(Location.date_depart.desc())
+    )
+    result = await session.execute(statement)
+    return result.scalars().all()
+
+
 # Récupérer une location par ID
 async def get_by_id(session: AsyncSession, obj_id: UUID):
     statement = select(Location).where(Location.id == obj_id)

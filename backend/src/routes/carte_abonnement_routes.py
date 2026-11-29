@@ -4,7 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.database import get_session
 from src.controllers import carte_abonnement_controller
-from src.core.auth import get_current_user, require_roles
+from src.core.access import ensure_carte_access
+from src.core.auth import get_current_db_user, get_current_user, require_roles
+from src.services import carte_abonnement_service
 from src.schemas.carte_abonnement_schema import (
     CarteAbonnementCreate,
     CarteAbonnementUpdate,
@@ -61,7 +63,19 @@ async def get_all(
     return await carte_abonnement_controller.get_all_controller(session)
 
 
-# Consulter par numéro de carte
+# Mes cartes (abonné / occasionnel connecté)
+@router.get(
+    "/mes-cartes",
+    response_model=list[CarteAbonnementRead]
+)
+async def get_mes_cartes(
+    session: AsyncSession = Depends(get_session),
+    db_user=Depends(get_current_db_user)
+):
+    return await carte_abonnement_service.get_by_utilisateur(session, db_user.id)
+
+
+# Consulter par numéro de carte (le titulaire ou le personnel)
 @router.get(
     "/numero/{numero_carte}",
     response_model=CarteAbonnementRead
@@ -71,12 +85,14 @@ async def get_by_numero(
     session: AsyncSession = Depends(get_session),
     user=Depends(get_current_user)
 ):
-    return await carte_abonnement_controller.get_by_numero_controller(
+    carte = await carte_abonnement_controller.get_by_numero_controller(
         numero_carte, session
     )
+    await ensure_carte_access(session, user, carte)
+    return carte
 
 
-# Consulter une carte par ID
+# Consulter une carte par ID (le titulaire ou le personnel)
 @router.get(
     "/{obj_id}",
     response_model=CarteAbonnementRead
@@ -86,7 +102,9 @@ async def get_one(
     session: AsyncSession = Depends(get_session),
     user=Depends(get_current_user)
 ):
-    return await carte_abonnement_controller.get_controller(obj_id, session)
+    carte = await carte_abonnement_controller.get_controller(obj_id, session)
+    await ensure_carte_access(session, user, carte)
+    return carte
 
 
 # Mettre à jour une carte

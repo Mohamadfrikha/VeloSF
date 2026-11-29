@@ -9,15 +9,15 @@ BEGIN;
 INSERT INTO utilisateurs
 (keycloak_id, nom_complet, email, telephone, cin, est_actif, date_creation)
 VALUES
-('845017c5-c40f-4f4b-8f5a-8d51608ec961',
+('13e6e236-a009-43be-8498-3bd3df12e237',
  'Ahmed Responsable', 'responsable@velosf.tn',
  '20111222', '11111111', TRUE, NOW()),
 
-('0edf98ab-477e-4f5a-9aa6-a65d5453c775',
+('93af1864-8378-4d1c-bd96-3a12e6654bcf',
  'Mohamed Technicien', 'technicien@velosf.tn',
  '22111222', '22222222', TRUE, NOW()),
 
-('0d4fb5c1-6865-459a-8d49-a525f188fa58',
+('7917949a-56b0-49e7-9669-03de89a87611',
  'Ali Client', 'ali@gmail.com',
  '55111222', '33333333', TRUE, NOW());
 
@@ -83,7 +83,7 @@ VALUES
  'ACTIVE',
  NOW() - INTERVAL '30 days',
  NOW() + INTERVAL '335 days',
- (SELECT id FROM utilisateurs WHERE keycloak_id = '0d4fb5c1-6865-459a-8d49-a525f188fa58'),
+ (SELECT id FROM utilisateurs WHERE keycloak_id = '7917949a-56b0-49e7-9669-03de89a87611'),
  NOW()
 ),
 (
@@ -108,14 +108,14 @@ VALUES
  'Circuit Centre-Universite',
  'Redistribution des velos entre le centre et universite',
  NOW() + INTERVAL '1 day',
- (SELECT id FROM utilisateurs WHERE keycloak_id = '845017c5-c40f-4f4b-8f5a-8d51608ec961'),
+ (SELECT id FROM utilisateurs WHERE keycloak_id = '13e6e236-a009-43be-8498-3bd3df12e237'),
  NOW()
 ),
 (
  'Circuit Maintenance',
  'Collecte des velos en panne',
  NOW() + INTERVAL '2 days',
- (SELECT id FROM utilisateurs WHERE keycloak_id = '845017c5-c40f-4f4b-8f5a-8d51608ec961'),
+ (SELECT id FROM utilisateurs WHERE keycloak_id = '13e6e236-a009-43be-8498-3bd3df12e237'),
  NOW()
 );
 
@@ -237,7 +237,7 @@ VALUES
  NOW() - INTERVAL '3 hours',
  (SELECT id FROM velos WHERE numero_serie = 'VELO-003'),
  (SELECT id FROM utilisateurs
-  WHERE keycloak_id = '0edf98ab-477e-4f5a-9aa6-a65d5453c775')
+  WHERE keycloak_id = '93af1864-8378-4d1c-bd96-3a12e6654bcf')
 );
 
 
@@ -258,7 +258,7 @@ VALUES
  (SELECT id FROM reclamations
   WHERE diagnostic = 'Probleme de freinage sur la roue avant'),
  (SELECT id FROM utilisateurs
-  WHERE keycloak_id = '0edf98ab-477e-4f5a-9aa6-a65d5453c775'),
+  WHERE keycloak_id = '93af1864-8378-4d1c-bd96-3a12e6654bcf'),
  NOW()
 );
 
@@ -278,7 +278,7 @@ VALUES
  NULL,
  NULL,
  (SELECT id FROM utilisateurs
-  WHERE keycloak_id = '0edf98ab-477e-4f5a-9aa6-a65d5453c775'),
+  WHERE keycloak_id = '93af1864-8378-4d1c-bd96-3a12e6654bcf'),
  (SELECT id FROM camions WHERE immatriculation = '123 TUN 456'),
  (SELECT id FROM itineraires WHERE nom = 'Circuit Centre-Universite'),
  NOW()

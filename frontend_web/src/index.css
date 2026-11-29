@@ -3,23 +3,43 @@
 @tailwind utilities;
 
 @layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
   body {
-    @apply bg-slate-50 text-slate-900 font-sans antialiased selection:bg-brand-500 selection:text-white;
+    @apply bg-page font-sans text-ink antialiased;
+  }
+  ::selection {
+    @apply bg-brand text-ink;
   }
 }
 
-/* Custom scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+@layer components {
+  /* Champs de formulaire (maquettes : fond #f7f8f5, focus vert) */
+  .field-input {
+    @apply h-12 w-full rounded-xl border border-line-soft bg-page px-4 text-sm text-ink outline-none transition
+      placeholder:text-ink-subtle
+      focus:border-brand focus:bg-white focus:ring-4 focus:ring-brand/15
+      disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .field-input[aria-invalid='true'] {
+    @apply border-danger focus:ring-danger/15;
+  }
+  textarea.field-input {
+    @apply h-auto min-h-[104px] py-3;
+  }
+  select.field-input {
+    @apply appearance-none bg-no-repeat pr-10;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%231f2a44' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-position: right 14px center;
+  }
 }
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 9999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
 }

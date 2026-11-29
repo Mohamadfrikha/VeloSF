@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: velosf
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
@@ -26,6 +26,19 @@ services:
       - start-dev
     volumes:
       - keycloak_data:/opt/keycloak/data
+    depends_on:
+      - mailpit
+
+  # Serveur SMTP de développement : capture les emails envoyés par Keycloak
+  # (réinitialisation du mot de passe…) et les affiche sur http://localhost:8025
+  # Réglages SMTP du realm : hôte « mailpit », port 1025, sans SSL ni authentification.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: velosf-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+      - "1025:1025"
 
 volumes:
   postgres_data:

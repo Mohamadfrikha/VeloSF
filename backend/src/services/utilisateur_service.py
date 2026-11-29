@@ -52,7 +52,28 @@ async def inscrire_utilisateur(session: AsyncSession, data: InscriptionCreate):
                 detail="Un utilisateur avec ce numéro de CIN existe déjà"
             )
 
-    keycloak_id = data.keycloak_id or f"user-{secrets.token_hex(8)}"
+    # Création du compte de connexion Keycloak lorsque l'utilisateur choisit
+    # un mot de passe (inscription depuis l'application web).
+    keycloak_created = False
+    if data.password:
+        role_name = "ABONNE" if data.type_choisi == "ABONNEMENT" else "UTILISATEUR_OCCASIONNEL"
+        keycloak_id = await keycloak_service.create_user_with_role(
+            email=data.email,
+            nom_complet=data.nom_complet,
+            password=data.password,
+            role_name=role_name,
+        )
+        keycloak_created = True
+    else:
+        keycloak_id = f"user-{secrets.token_hex(8)}"
+
+    async def rollback_keycloak():
+        if keycloak_created:
+            try:
+                await keycloak_service.delete_user(keycloak_id)
+            except Exception:  # le rollback ne doit pas masquer l'erreur d'origine
+                pass
+
     utilisateur = Utilisateur(
         keycloak_id=keycloak_id,
         nom_complet=data.nom_complet,
@@ -66,6 +87,7 @@ async def inscrire_utilisateur(session: AsyncSession, data: InscriptionCreate):
         await session.flush()
     except IntegrityError as e:
         await session.rollback()
+        await rollback_keycloak()
         err_msg = str(e.orig).lower() if hasattr(e, 'orig') else str(e).lower()
         if "cin" in err_msg:
             raise HTTPException(status_code=409, detail="Un utilisateur avec ce numéro de CIN existe déjà")
@@ -96,7 +118,12 @@ async def inscrire_utilisateur(session: AsyncSession, data: InscriptionCreate):
         )
         session.add(carte)
 
-    await session.commit()
+    try:
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        await rollback_keycloak()
+        raise
     await session.refresh(utilisateur)
     if carte:
         await session.refresh(carte)
