@@ -1,5 +1,5 @@
 from uuid import UUID
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Path, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.config.database import get_session
@@ -33,6 +33,20 @@ async def demander_carte_temporaire(
 ):
     return await carte_abonnement_controller.demander_carte_temporaire_controller(
         data, session
+    )
+
+
+# Confirmer le paiement Stripe d'une carte temporaire (retour de Stripe Checkout, public)
+@router.get(
+    "/temporaire/paiement/{session_id}",
+    response_model=DemandeCarteTemporaireResponse
+)
+async def confirmer_paiement_carte_temporaire(
+    session_id: str = Path(pattern=r"^cs_[A-Za-z0-9_]{1,250}$"),
+    session: AsyncSession = Depends(get_session)
+):
+    return await carte_abonnement_controller.confirmer_paiement_carte_controller(
+        session_id, session
     )
 
 

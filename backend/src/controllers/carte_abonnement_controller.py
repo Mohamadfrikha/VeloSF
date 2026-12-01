@@ -11,6 +11,8 @@ from src.schemas.carte_abonnement_schema import (
     DemandeCarteTemporaireResponse,
     CarteAbonnementRead
 )
+from src.integrations.stripe_checkout import stripe_service
+from src.models.carte_abonnement import StatutCarte
 from src.services import carte_abonnement_service
 from src.services import utilisateur_service
 
@@ -39,15 +41,83 @@ async def demander_carte_temporaire_controller(
     data: DemandeCarteTemporaire,
     session: AsyncSession
 ):
-    carte = await carte_abonnement_service.demander_carte_temporaire(session, data)
     total = data.montant_frais + data.montant_garantie
 
+    # Sans clé Stripe : comportement d'origine (paiement à la borne).
+    if not stripe_service.is_enabled() or total <= 0:
+        carte = await carte_abonnement_service.demander_carte_temporaire(session, data)
+        return DemandeCarteTemporaireResponse(
+            carte=CarteAbonnementRead.model_validate(carte),
+            frais_location=data.montant_frais,
+            garantie_caution=data.montant_garantie,
+            total_paye=total,
+            message="Carte temporaire générée avec succès. Garantie payable lors du retrait."
+        )
+
+    # Paiement en ligne : la carte reste bloquée jusqu'à confirmation du paiement.
+    checkout = {}
+
+    async def creer_session_paiement(carte):
+        _, checkout["url"] = await stripe_service.create_checkout_session(
+            carte_id=str(carte.id),
+            numero_carte=carte.numero_carte,
+            email=str(data.email),
+            duree_heures=data.duree_heures,
+            montant_frais=data.montant_frais,
+            montant_garantie=data.montant_garantie,
+        )
+
+    carte = await carte_abonnement_service.demander_carte_temporaire(
+        session,
+        data,
+        avant_validation=creer_session_paiement,
+        statut=StatutCarte.BLOQUEE,
+    )
     return DemandeCarteTemporaireResponse(
         carte=CarteAbonnementRead.model_validate(carte),
         frais_location=data.montant_frais,
         garantie_caution=data.montant_garantie,
         total_paye=total,
-        message="Carte temporaire générée avec succès. Garantie payable lors du retrait."
+        message="Carte réservée : finalisez le paiement pour l'activer.",
+        checkout_url=checkout["url"],
+    )
+
+
+async def confirmer_paiement_carte_controller(session_id: str, session: AsyncSession):
+    if not stripe_service.is_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Le paiement en ligne n'est pas activé"
+        )
+
+    checkout = await stripe_service.retrieve_checkout_session(session_id)
+    if checkout.get("payment_status") != "paid":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Le paiement n'a pas été finalisé. Votre carte n'est pas encore active."
+        )
+
+    metadata = checkout.get("metadata") or {}
+    try:
+        carte_id = UUID(metadata["carte_id"])
+        duree_heures = int(metadata["duree_heures"])
+        frais = Decimal(metadata["montant_frais"])
+        garantie = Decimal(metadata["montant_garantie"])
+    except (KeyError, ValueError, ArithmeticError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Session de paiement invalide"
+        )
+
+    carte = await carte_abonnement_service.confirmer_paiement_carte(
+        session, carte_id, duree_heures
+    )
+    return DemandeCarteTemporaireResponse(
+        carte=CarteAbonnementRead.model_validate(carte),
+        frais_location=frais,
+        garantie_caution=garantie,
+        total_paye=frais + garantie,
+        message="Paiement confirmé : votre carte est active."
     )
 
 

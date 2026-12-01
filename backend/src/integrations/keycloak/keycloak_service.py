@@ -169,6 +169,21 @@ async def create_technicien(data):
     )
 
 
+# Vérifier les identifiants d'un compte existant (connexion directe sur le client public)
+async def verify_password(email: str, password: str) -> bool:
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.post(
+            TOKEN_URL,
+            data={
+                "grant_type": "password",
+                "client_id": PUBLIC_CLIENT_ID,
+                "username": email,
+                "password": password,
+            }
+        )
+    return response.status_code == 200
+
+
 # Supprimer un compte Keycloak (rollback d'une inscription échouée)
 async def delete_user(keycloak_id: str) -> None:
     token = await get_admin_token()

@@ -39,6 +39,8 @@ export const cartesApi = {
   mine: () => data(api.get('/cartes/mes-cartes')),
   demanderTemporaire: (payload) =>
     data(api.post('/cartes/temporaire', payload, { skipAuth: true })),
+  confirmerPaiement: (sessionId) =>
+    data(api.get(`/cartes/temporaire/paiement/${encodeURIComponent(sessionId)}`, { skipAuth: true })),
 };
 
 export const utilisateursApi = {
