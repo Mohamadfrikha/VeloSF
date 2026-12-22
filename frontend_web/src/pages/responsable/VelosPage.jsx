@@ -11,6 +11,7 @@ import { byId, useAction, useData } from '../../hooks/useData';
 import { fournisseursApi, stationsApi, typesVeloApi, velosApi } from '../../services/resources';
 import { COULEURS_VELO, couleurHex, VELO_STATUTS } from '../../utils/constants';
 import { formatDate, fromDateInput, toDateInput } from '../../utils/formatters';
+import { computeStationStats } from '../../utils/stations';
 
 const AddButton = ({ label, onClick }) => (
   <button
@@ -30,7 +31,6 @@ const emptyForm = () => ({
   type_velo_id: '',
   fournisseur_id: '',
   station_id: '',
-  quantite: '1',
   date_acquisition: toDateInput(new Date()),
   statut: 'DISPONIBLE',
 });
@@ -38,11 +38,13 @@ const emptyForm = () => ({
 const VeloModal = ({ open, onClose, velo, refs, onSaved, onQuickAdd }) => {
   const navigate = useNavigate();
   const [form, setForm] = useState(emptyForm);
+  const [capacityError, setCapacityError] = useState('');
   const { loading, error, run, reset } = useAction();
 
   useEffect(() => {
     if (!open) return;
     reset();
+    setCapacityError('');
     setForm(
       velo
         ? {
@@ -64,34 +66,56 @@ const VeloModal = ({ open, onClose, velo, refs, onSaved, onQuickAdd }) => {
     if (refs.created?.kind && open) setForm((f) => ({ ...f, [refs.created.kind]: refs.created.id }));
   }, [refs.created, open]);
 
-  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const stationStats = useMemo(
+    () => computeStationStats(refs.stations, refs.velos),
+    [refs.stations, refs.velos]
+  );
+
+  const stationOccupancy = (station) => {
+    const docked = stationStats[station.id]?.docked || 0;
+    const selfCounted =
+      velo && velo.station_id === station.id && velo.statut !== 'RETIRE' && velo.statut !== 'LOUE' ? 1 : 0;
+    const occupied = Math.max(0, docked - selfCounted);
+    return {
+      occupied,
+      capacite: station.capacite,
+      free: Math.max(0, station.capacite - occupied),
+      isFull: occupied >= station.capacite,
+    };
+  };
+
+  const selectedStation = refs.stations.find((s) => s.id === form.station_id) || null;
+  const selectedOcc = selectedStation ? stationOccupancy(selectedStation) : null;
+  const targetOccupiesDock = !velo || (form.statut !== 'RETIRE' && form.statut !== 'LOUE');
+
+  const set = (k) => (e) => {
+    if (k === 'station_id' || k === 'statut') setCapacityError('');
+    setForm((f) => ({ ...f, [k]: e.target.value }));
+  };
 
   const submit = async (e) => {
     e.preventDefault();
+    if (selectedStation && targetOccupiesDock && selectedOcc?.isFull) {
+      setCapacityError(
+        `Capacité de la station « ${selectedStation.nom} » atteinte (${selectedOcc.occupied}/${selectedOcc.capacite} places occupées).`
+      );
+      return;
+    }
+    setCapacityError('');
+
     const base = {
+      numero_serie: form.numero_serie.trim(),
       couleur: form.couleur,
       type_velo_id: form.type_velo_id,
       fournisseur_id: form.fournisseur_id || null,
       station_id: form.station_id || null,
       date_acquisition: fromDateInput(form.date_acquisition) || new Date().toISOString(),
     };
-    const done = await run(async () => {
-      if (velo) {
-        return velosApi.update(velo.id, { ...base, numero_serie: form.numero_serie.trim(), statut: form.statut });
-      }
-      // Achat groupé : un vélo par unité, numéros de série suffixés
-      const n = Math.max(1, Number(form.quantite) || 1);
-      const serial = form.numero_serie.trim();
-      for (let i = 1; i <= n; i += 1) {
-        // eslint-disable-next-line no-await-in-loop
-        await velosApi.create({
-          ...base,
-          statut: 'DISPONIBLE',
-          numero_serie: n > 1 ? `${serial}-${String(i).padStart(2, '0')}` : serial,
-        });
-      }
-      return true;
-    });
+    const done = await run(() =>
+      velo
+        ? velosApi.update(velo.id, { ...base, statut: form.statut })
+        : velosApi.create({ ...base, statut: 'DISPONIBLE' })
+    );
     if (done) onSaved();
   };
 
@@ -105,8 +129,8 @@ const VeloModal = ({ open, onClose, velo, refs, onSaved, onQuickAdd }) => {
       description={velo ? `Informations du vélo ${velo.numero_serie}.` : 'Remplissez les informations ci-dessous pour ajouter un nouveau vélo à la flotte.'}
     >
       <form id="velo-form" onSubmit={submit} className="space-y-4">
-        {error && <Notice tone="error">{error}</Notice>}
-        <Field label="Numéro de série" required hint={!velo && Number(form.quantite) > 1 ? 'Un suffixe -01, -02… est ajouté à chaque vélo.' : undefined}>
+        {(error || capacityError) && <Notice tone="error">{error || capacityError}</Notice>}
+        <Field label="Numéro de série" required>
           <Input required minLength={3} value={form.numero_serie} onChange={set('numero_serie')} placeholder="Ex. : SN123456" />
         </Field>
         <Field label="Couleur" required>
@@ -152,20 +176,27 @@ const VeloModal = ({ open, onClose, velo, refs, onSaved, onQuickAdd }) => {
             <AddButton label="Nouveau fournisseur" onClick={() => onQuickAdd('fournisseur')} />
           </div>
         </Field>
-        {!velo && (
-          <Field label="Quantité (même achat)" required>
-            <Input required type="number" min={1} max={50} value={form.quantite} onChange={set('quantite')} />
-          </Field>
-        )}
-        <Field label="Station d’affectation">
+        <Field
+          label="Station d’affectation"
+          hint={
+            selectedStation && targetOccupiesDock
+              ? `Capacité : ${selectedOcc.occupied}/${selectedOcc.capacite} vélos · ${selectedOcc.free} place${selectedOcc.free > 1 ? 's' : ''} libre${selectedOcc.free > 1 ? 's' : ''}`
+              : undefined
+          }
+        >
           <div className="flex gap-2">
             <Select value={form.station_id} onChange={set('station_id')} disabled={loue}>
               <option value="">Sélectionner une station</option>
-              {refs.stations.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.nom}
-                </option>
-              ))}
+              {refs.stations.map((s) => {
+                const occ = stationOccupancy(s);
+                const disabled = targetOccupiesDock && occ.isFull;
+                return (
+                  <option key={s.id} value={s.id} disabled={disabled}>
+                    {s.nom} ({occ.occupied}/{occ.capacite}
+                    {occ.isFull ? ' — Complète' : ''})
+                  </option>
+                );
+              })}
             </Select>
             <AddButton label="Nouvelle station" onClick={() => navigate('/responsable/stations?nouveau=1')} />
           </div>
@@ -275,7 +306,7 @@ export const VelosPage = () => {
         open={!!modal}
         velo={modal?.velo}
         onClose={() => setModal(null)}
-        refs={{ types, fournisseurs, stations, created }}
+        refs={{ types, fournisseurs, stations, velos, created }}
         onQuickAdd={setQuickAdd}
         onSaved={() => {
           setModal(null);

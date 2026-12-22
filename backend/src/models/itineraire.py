@@ -24,6 +24,11 @@ class Itineraire(SQLModel, table=True):
         foreign_key="utilisateurs.id"
     )
 
+    camion_id: uuid.UUID | None = Field(
+        default=None,
+        foreign_key="camions.id"
+    )
+
     date_creation: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )

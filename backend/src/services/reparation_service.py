@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.models.reparation import Reparation, StatutReparation
-from src.models.reclamation import Reclamation
+from src.models.reclamation import Reclamation, StatutReclamation
 from src.models.velo import Velo, StatutVelo
 from src.schemas.reparation_schema import ReparationCreate, ReparationUpdate
 
@@ -16,17 +16,21 @@ async def create(session: AsyncSession, data: ReparationCreate):
 
     session.add(reparation)
 
-    # Récupérer la réclamation pour mettre le vélo en statut EN_REPARATION
+    # Récupérer la réclamation pour mettre à jour son statut et celui du vélo
     rec_statement = select(Reclamation).where(Reclamation.id == data.reclamation_id)
     rec_result = await session.execute(rec_statement)
     rec = rec_result.scalar_one_or_none()
-    # Une réparation annulée (réclamation rejetée) ne met pas le vélo en atelier
-    if rec and reparation.statut != StatutReparation.ANNULEE:
-        velo_statement = select(Velo).where(Velo.id == rec.velo_id)
-        velo_result = await session.execute(velo_statement)
-        velo = velo_result.scalar_one_or_none()
-        if velo:
-            velo.statut = StatutVelo.EN_REPARATION
+    if rec:
+        if reparation.statut == StatutReparation.ANNULEE:
+            rec.statut = StatutReclamation.REJETEE
+        else:
+            if rec.statut == StatutReclamation.A_ETUDIER:
+                rec.statut = StatutReclamation.VALIDEE
+            velo_statement = select(Velo).where(Velo.id == rec.velo_id)
+            velo_result = await session.execute(velo_statement)
+            velo = velo_result.scalar_one_or_none()
+            if velo:
+                velo.statut = StatutVelo.EN_REPARATION
 
     await session.commit()
     await session.refresh(reparation)

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
@@ -11,6 +11,38 @@ from src.schemas.fournisseur_schema import (
     FournisseurCreate,
     FournisseurUpdate
 )
+
+
+async def _verifier_unicite(
+    session: AsyncSession,
+    *,
+    email: str | None = None,
+    telephone: str | None = None,
+    exclude_id: UUID | None = None,
+):
+    """Vérifie qu'aucun autre fournisseur n'utilise déjà cet email ou ce téléphone."""
+    if email is not None:
+        stmt = select(Fournisseur).where(func.lower(Fournisseur.email) == email.strip().lower())
+        if exclude_id is not None:
+            stmt = stmt.where(Fournisseur.id != exclude_id)
+        if (await session.execute(stmt)).scalar_one_or_none() is not None:
+            raise HTTPException(status_code=409, detail="Cet email est déjà utilisé.")
+
+    if telephone is not None:
+        stmt = select(Fournisseur).where(Fournisseur.telephone == telephone)
+        if exclude_id is not None:
+            stmt = stmt.where(Fournisseur.id != exclude_id)
+        if (await session.execute(stmt)).scalar_one_or_none() is not None:
+            raise HTTPException(status_code=409, detail="Ce numéro de téléphone est déjà utilisé.")
+
+
+def _raise_integrity_conflict(err: IntegrityError):
+    err_msg = str(getattr(err, "orig", err)).lower()
+    if "telephone" in err_msg:
+        raise HTTPException(status_code=409, detail="Ce numéro de téléphone est déjà utilisé.")
+    if "email" in err_msg:
+        raise HTTPException(status_code=409, detail="Cet email est déjà utilisé.")
+    raise HTTPException(status_code=409, detail="Un fournisseur avec ces informations existe déjà.")
 
 
 async def ajouter_fournisseur(
@@ -24,7 +56,17 @@ async def ajouter_fournisseur(
         data: FournisseurCreate = arg1
         session: AsyncSession = arg2
 
-    fournisseur = Fournisseur(**data.model_dump())
+    payload = data.model_dump()
+    if payload.get("email"):
+        payload["email"] = payload["email"].strip().lower()
+
+    await _verifier_unicite(
+        session,
+        email=payload.get("email"),
+        telephone=payload.get("telephone"),
+    )
+
+    fournisseur = Fournisseur(**payload)
 
     session.add(fournisseur)
 
@@ -32,12 +74,9 @@ async def ajouter_fournisseur(
         await session.commit()
         await session.refresh(fournisseur)
         return fournisseur
-    except IntegrityError:
+    except IntegrityError as err:
         await session.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Cet email existe déjà."
-        )
+        _raise_integrity_conflict(err)
 
 
 async def get_fournisseurs(session: AsyncSession):
@@ -109,6 +148,15 @@ async def modifier_fournisseur(
         fournisseur = fournisseur_or_id
 
     modifications = data.model_dump(exclude_unset=True)
+    if modifications.get("email"):
+        modifications["email"] = modifications["email"].strip().lower()
+
+    await _verifier_unicite(
+        session,
+        email=modifications.get("email"),
+        telephone=modifications.get("telephone"),
+        exclude_id=fournisseur.id,
+    )
 
     for key, value in modifications.items():
         setattr(fournisseur, key, value)
@@ -119,12 +167,9 @@ async def modifier_fournisseur(
         await session.commit()
         await session.refresh(fournisseur)
         return fournisseur
-    except IntegrityError:
+    except IntegrityError as err:
         await session.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail="Cet email est déjà utilisé."
-        )
+        _raise_integrity_conflict(err)
 
 
 async def supprimer_fournisseur(

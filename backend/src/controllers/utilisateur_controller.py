@@ -10,7 +10,8 @@ from src.schemas.utilisateur_schema import (
     TechnicienUpdate,
     InscriptionCreate,
     InscriptionResponse,
-    UtilisateurRead
+    UtilisateurRead,
+    ChangePasswordRequest,
 )
 from src.schemas.carte_abonnement_schema import CarteAbonnementRead
 
@@ -47,6 +48,15 @@ async def update_me_controller(
 ):
     user = await get_me_controller(current_user, session)
     return await utilisateur_service.update(session, user, data)
+
+
+async def change_my_password_controller(
+    current_user: dict,
+    data: ChangePasswordRequest,
+    session: AsyncSession,
+):
+    user = await get_me_controller(current_user, session)
+    return await utilisateur_service.change_password(session, user, data)
 
 
 async def get_all_controller(session: AsyncSession):

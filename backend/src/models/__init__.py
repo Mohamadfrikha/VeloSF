@@ -10,6 +10,7 @@ from .reclamation import Reclamation
 from .reparation import Reparation
 from .camion import Camion
 from .itineraire import Itineraire
+from .etape_itineraire import EtapeItineraire
 from .mission import Mission
 from .etape_mission import EtapeMission
 from .transfert_velo import TransfertVelo

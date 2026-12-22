@@ -59,6 +59,8 @@ class Utilisateur(SQLModel, table=True):
 
     est_actif: bool = Field(default=True)
 
+    doit_changer_mot_de_passe: bool = Field(default=False)
+
     date_creation: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
     )

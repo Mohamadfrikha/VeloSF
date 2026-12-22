@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException
 
+from src.integrations import email_service
 from src.integrations.keycloak import keycloak_service
 from src.models.utilisateur import Utilisateur
 from src.models.carte_abonnement import CarteAbonnement, TypeCarte, StatutCarte
@@ -15,7 +16,8 @@ from src.schemas.utilisateur_schema import (
     UtilisateurUpdate,
     TechnicienCreate,
     TechnicienUpdate,
-    InscriptionCreate
+    InscriptionCreate,
+    ChangePasswordRequest,
 )
 from src.services.carte_abonnement_service import generer_numero_carte
 
@@ -203,31 +205,68 @@ async def create_technicien(
             detail="Cet email existe déjà"
         )
 
-    # Créer le compte et attribuer TECHNICIEN dans Keycloak
-    keycloak_id = await keycloak_service.create_technicien(data)
+    # Vérifier si le CIN existe déjà dans PostgreSQL
+    if data.cin:
+        cin_result = await session.execute(
+            select(Utilisateur).where(Utilisateur.cin == data.cin)
+        )
+        if cin_result.scalar_one_or_none():
+            raise HTTPException(
+                status_code=409,
+                detail="Un utilisateur avec ce numéro de CIN existe déjà"
+            )
 
-    # Enregistrer les informations dans PostgreSQL
+    # Générer automatiquement le mot de passe provisoire si non fourni
+    temp_password = data.password or email_service.generate_temporary_password()
+    kc_payload = data.model_copy(update={"password": temp_password})
+
+    # Créer le compte et attribuer TECHNICIEN dans Keycloak
+    keycloak_id = await keycloak_service.create_technicien(kc_payload)
+
+    # Enregistrer les informations dans PostgreSQL avec changement de mot de passe requis
     utilisateur = Utilisateur(
         keycloak_id=keycloak_id,
         nom_complet=data.nom_complet,
         email=data.email,
         telephone=data.telephone,
         cin=data.cin,
-        est_actif=True
+        est_actif=True,
+        doit_changer_mot_de_passe=True,
     )
 
     try:
         session.add(utilisateur)
-        await session.commit()
-        await session.refresh(utilisateur)
-
+        await session.flush()
+    except IntegrityError as e:
+        await session.rollback()
+        await keycloak_service.delete_technicien(keycloak_id)
+        err_msg = str(e.orig).lower() if hasattr(e, "orig") else str(e).lower()
+        if "cin" in err_msg:
+            raise HTTPException(status_code=409, detail="Un utilisateur avec ce numéro de CIN existe déjà")
+        if "email" in err_msg:
+            raise HTTPException(status_code=409, detail="Cet email existe déjà")
+        raise HTTPException(status_code=409, detail="Conflit d'intégrité : ces données existent déjà")
     except Exception:
         await session.rollback()
-
-        # Compensation si l'enregistrement PostgreSQL échoue
         await keycloak_service.delete_technicien(keycloak_id)
         raise
 
+    try:
+        await email_service.send_technicien_credentials_email(
+            to_email=data.email,
+            nom_complet=data.nom_complet,
+            temp_password=temp_password,
+        )
+    except Exception:
+        await session.rollback()
+        try:
+            await keycloak_service.delete_technicien(keycloak_id)
+        except Exception:
+            pass
+        raise
+
+    await session.commit()
+    await session.refresh(utilisateur)
     return utilisateur
 
 
@@ -298,6 +337,19 @@ async def update_technicien(
                 detail="Cet email existe déjà"
             )
 
+    if "cin" in update_data and update_data["cin"]:
+        cin_res = await session.execute(
+            select(Utilisateur).where(
+                Utilisateur.cin == update_data["cin"],
+                Utilisateur.id != utilisateur.id,
+            )
+        )
+        if cin_res.scalar_one_or_none():
+            raise HTTPException(
+                status_code=409,
+                detail="Un utilisateur avec ce numéro de CIN existe déjà"
+            )
+
     # Modifier Keycloak
     await keycloak_service.update_technicien(
         utilisateur.keycloak_id,
@@ -307,6 +359,7 @@ async def update_technicien(
     # Modifier PostgreSQL
     for key, value in update_data.items():
         setattr(utilisateur, key, value)
+    utilisateur.date_modification = datetime.now(timezone.utc)
 
     await session.commit()
     await session.refresh(utilisateur)
@@ -319,11 +372,53 @@ async def delete_technicien(
     session: AsyncSession,
     utilisateur: Utilisateur
 ):
-    # Supprimer le compte Keycloak
+    await session.delete(utilisateur)
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Impossible de supprimer ce technicien car il est lié à des réclamations, réparations ou missions. Désactivez-le plutôt.",
+        )
+
+    # Supprimer le compte Keycloak uniquement après validation de la suppression DB
     await keycloak_service.delete_technicien(
         utilisateur.keycloak_id
     )
-
-    # Supprimer l'enregistrement PostgreSQL
-    await session.delete(utilisateur)
     await session.commit()
+
+
+# Changer son mot de passe (notamment lors de la première connexion d'un technicien)
+async def change_password(
+    session: AsyncSession,
+    utilisateur: Utilisateur,
+    data: ChangePasswordRequest,
+):
+    if data.nouveau_mot_de_passe == data.ancien_mot_de_passe:
+        raise HTTPException(
+            status_code=400,
+            detail="Le nouveau mot de passe doit être différent du mot de passe provisoire.",
+        )
+
+    valid = await keycloak_service.verify_password(
+        utilisateur.email,
+        data.ancien_mot_de_passe,
+    )
+    if not valid:
+        raise HTTPException(
+            status_code=400,
+            detail="Mot de passe actuel incorrect.",
+        )
+
+    await keycloak_service.reset_user_password(
+        utilisateur.keycloak_id,
+        data.nouveau_mot_de_passe,
+        temporary=False,
+    )
+
+    utilisateur.doit_changer_mot_de_passe = False
+    utilisateur.date_modification = datetime.now(timezone.utc)
+    await session.commit()
+    await session.refresh(utilisateur)
+    return utilisateur

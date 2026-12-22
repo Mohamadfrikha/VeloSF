@@ -1,7 +1,15 @@
 import uuid
 from datetime import datetime, timezone
+from enum import Enum
 
 from sqlmodel import SQLModel, Field, text
+
+
+class StatutReclamation(str, Enum):
+    A_ETUDIER = "A_ETUDIER"
+    VALIDEE = "VALIDEE"
+    REJETEE = "REJETEE"
+
 
 class Reclamation(SQLModel, table=True):
     __tablename__ = "reclamations"
@@ -15,6 +23,8 @@ class Reclamation(SQLModel, table=True):
     )
 
     diagnostic: str = Field(min_length=5, max_length=500)
+
+    statut: StatutReclamation = Field(default=StatutReclamation.A_ETUDIER)
 
     date_reclamation: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { Card, Dot, EmptyState, Notice, PageHeader, StatTile, StatusPill, statusPill } from '../../components/ui/Display';
@@ -20,10 +20,23 @@ const SectionLink = ({ to, children }) => (
 
 export const DashboardPage = () => {
   const { user } = useAuth();
+  const [selectedStationId, setSelectedStationId] = useState(null);
+  const [focusTick, setFocusTick] = useState(0);
+  const [resetTick, setResetTick] = useState(0);
   const { data, loading, error } = useData(() =>
     Promise.all([velosApi.list(), stationsApi.list(), reclamationsApi.list(), reparationsApi.list(), missionsApi.list()])
   );
   const [velos = [], stations = [], reclamations = [], reparations = [], missions = []] = data || [];
+
+  const selectStation = (id) => {
+    setSelectedStationId(id);
+    setFocusTick((t) => t + 1);
+  };
+
+  const resetZoom = () => {
+    setSelectedStationId(null);
+    setResetTick((t) => t + 1);
+  };
 
   const stats = useMemo(() => computeStationStats(stations, velos), [stations, velos]);
   const velosById = useMemo(() => byId(velos), [velos]);
@@ -54,20 +67,36 @@ export const DashboardPage = () => {
 
           <div className="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
             <Card className="p-5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-[15px] font-semibold text-ink">Réseau de stations</h2>
-                <SectionLink to="/responsable/stations">Gérer les stations</SectionLink>
+                <div className="flex items-center gap-4">
+                  {selectedStationId != null && (
+                    <button
+                      type="button"
+                      onClick={resetZoom}
+                      className="text-xs font-semibold text-brand hover:underline"
+                    >
+                      Voir tout le réseau
+                    </button>
+                  )}
+                  <SectionLink to="/responsable/stations">Gérer les stations</SectionLink>
+                </div>
               </div>
               <SfaxMap
                 className="mt-4 rounded-xl"
                 aspect={16 / 9}
+                selectedId={selectedStationId}
+                focusTick={focusTick}
+                resetTick={resetTick}
                 markers={actives.map((s) => ({
                   id: s.id,
                   lat: s.latitude,
                   lon: s.longitude,
                   tone: stats[s.id].tone,
                   label: `${s.nom} · ${stats[s.id].label}`,
+                  active: s.id === selectedStationId,
                 }))}
+                onMarkerClick={(m) => selectStation(m.id)}
               />
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-ink-muted">
                 {['DISPONIBLE', 'STOCK_FAIBLE', 'VIDE', 'PLEINE'].map((k) => (
@@ -76,6 +105,28 @@ export const DashboardPage = () => {
                   </span>
                 ))}
               </div>
+              {actives.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
+                  {actives.map((s) => {
+                    const selected = selectedStationId === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => selectStation(s.id)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                          selected
+                            ? 'border-brand bg-brand/10 text-ink'
+                            : 'border-line bg-page text-ink-muted hover:border-ink-subtle hover:text-ink'
+                        }`}
+                      >
+                        <Dot tone={stats[s.id].tone} />
+                        <span>{s.nom}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </Card>
 
             <div className="space-y-6">
@@ -127,12 +178,23 @@ export const DashboardPage = () => {
                 <Card className="p-5">
                   <h2 className="text-[15px] font-semibold text-ink">Stations à rééquilibrer</h2>
                   <ul className="mt-3 divide-y divide-line">
-                    {toWatch.map((s) => (
-                      <li key={s.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                        <span className="truncate text-ink">{s.nom}</span>
-                        <StatusPill tone={stats[s.id].tone}>{stats[s.id].label}</StatusPill>
-                      </li>
-                    ))}
+                    {toWatch.map((s) => {
+                      const selected = selectedStationId === s.id;
+                      return (
+                        <li key={s.id}>
+                          <button
+                            type="button"
+                            onClick={() => selectStation(s.id)}
+                            className={`flex w-full items-center justify-between gap-3 rounded-lg px-2 py-3 text-left text-sm transition-colors ${
+                              selected ? 'bg-brand/10 font-semibold' : 'hover:bg-page'
+                            }`}
+                          >
+                            <span className="truncate text-ink">{s.nom}</span>
+                            <StatusPill tone={stats[s.id].tone}>{stats[s.id].label}</StatusPill>
+                          </button>
+                        </li>
+                      );
+                    })}
                   </ul>
                 </Card>
               )}

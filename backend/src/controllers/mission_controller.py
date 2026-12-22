@@ -22,14 +22,6 @@ async def create_controller(data: MissionCreate, session: AsyncSession):
             detail="Technicien introuvable"
         )
 
-    # Vérifier que le camion existe
-    camion = await camion_service.get_by_id(session, data.camion_id)
-    if camion is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Camion introuvable"
-        )
-
     # Vérifier que l'itinéraire existe
     itineraire = await itineraire_service.get_by_id(session, data.itineraire_id)
     if itineraire is None:
@@ -38,9 +30,38 @@ async def create_controller(data: MissionCreate, session: AsyncSession):
             detail="Itinéraire introuvable"
         )
 
+    camion_id = data.camion_id or itineraire.camion_id
+    if camion_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Aucun camion n'est associé à cet itinéraire"
+        )
+
+    # Vérifier que le camion existe
+    camion = await camion_service.get_by_id(session, camion_id)
+    if camion is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Camion introuvable"
+        )
+
+    etapes_to_create = data.etapes
+    if etapes_to_create is None:
+        itin_etapes = await itineraire_service.get_etapes_by_itineraire(session, itineraire.id)
+        etapes_to_create = [
+            EtapeMissionBase(
+                ordre=e.ordre,
+                type_etape=e.type_etape,
+                description=e.description,
+                nombre_velos=e.nombre_velos,
+                station_id=e.station_id,
+            )
+            for e in itin_etapes
+        ]
+
     # Vérifier les stations des étapes si fournies
-    if data.etapes:
-        for etape in data.etapes:
+    if etapes_to_create:
+        for etape in etapes_to_create:
             st = await station_service.get_station_by_id(session, etape.station_id)
             if st is None:
                 raise HTTPException(
@@ -48,7 +69,8 @@ async def create_controller(data: MissionCreate, session: AsyncSession):
                     detail=f"Station {etape.station_id} introuvable pour l'étape"
                 )
 
-    mission = await mission_service.create(session, data)
+    resolved_data = data.model_copy(update={"camion_id": camion_id, "etapes": etapes_to_create})
+    mission = await mission_service.create(session, resolved_data)
     etapes = await mission_service.get_etapes_by_mission(session, mission.id)
     read_obj = MissionRead.model_validate(mission)
     read_obj.etapes = [EtapeMissionRead.model_validate(e) for e in etapes]

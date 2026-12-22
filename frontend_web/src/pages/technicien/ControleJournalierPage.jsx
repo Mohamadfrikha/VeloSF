@@ -6,8 +6,9 @@ import { Card, EmptyState, Notice, PageHeader, StatusPill } from '../../componen
 import { Field, Select, Textarea } from '../../components/ui/Form';
 import { ReclamationModal } from '../../components/forms/ReclamationModal';
 import { byId, useData } from '../../hooks/useData';
-import { stationsApi, typesVeloApi, utilisateursApi, velosApi } from '../../services/resources';
+import { reclamationsApi, reparationsApi, stationsApi, typesVeloApi, utilisateursApi, velosApi } from '../../services/resources';
 import { formatTime } from '../../utils/formatters';
+import { openReclamationVeloIds } from '../../utils/reclamations';
 import { stationCodes } from '../../utils/stations';
 
 /* Points de contrôle : la première option est l'état conforme. */
@@ -30,9 +31,20 @@ const readControls = () => {
 
 export const ControleJournalierPage = () => {
   const { data, loading, error, reload } = useData(() =>
-    Promise.all([utilisateursApi.me(), stationsApi.list(), velosApi.list(), typesVeloApi.list()])
+    Promise.all([
+      utilisateursApi.me(),
+      stationsApi.list(),
+      velosApi.list(),
+      typesVeloApi.list(),
+      reclamationsApi.list(),
+      reparationsApi.list(),
+    ])
   );
-  const [me, stations = [], velos = [], types = []] = data || [];
+  const [me, stations = [], velos = [], types = [], reclamations = [], reparations = []] = data || [];
+  const blockedVeloIds = useMemo(
+    () => openReclamationVeloIds(reclamations, reparations, velos),
+    [reclamations, reparations, velos]
+  );
   const sortedStations = useMemo(() => [...stations].filter((s) => s.est_active).sort((a, b) => a.nom.localeCompare(b.nom, 'fr')), [stations]);
   const codes = useMemo(() => stationCodes(stations), [stations]);
   const typesById = useMemo(() => byId(types), [types]);
@@ -167,7 +179,7 @@ export const ControleJournalierPage = () => {
                   <Textarea value={observations} onChange={(e) => setObservations(e.target.value)} placeholder="Ex. : le feu avant ne s’allume plus." />
                 </Field>
 
-                {selected.statut === 'EN_PANNE' || selected.statut === 'EN_REPARATION' ? (
+                {blockedVeloIds.has(selected.id) ? (
                   <Notice tone="info" className="mt-5">
                     Une réclamation est déjà en cours pour ce vélo.
                   </Notice>
@@ -194,6 +206,8 @@ export const ControleJournalierPage = () => {
         technicienId={me?.id}
         velos={velos}
         stations={sortedStations}
+        reclamations={reclamations}
+        reparations={reparations}
         preset={reclaming}
         onSaved={() => {
           setReclaming(null);

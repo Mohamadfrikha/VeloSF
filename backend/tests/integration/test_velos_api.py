@@ -44,3 +44,37 @@ async def test_velos_api_endpoints(client):
     # 5. Delete
     res_del = await client.delete(f"/api/velos/{velo_id}")
     assert res_del.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_velos_api_rejects_when_station_full(client):
+    st_res = await client.post("/api/stations/", json={
+        "nom": "Station Capacite 1", "adresse": "Rue Limite", "latitude": 34.1, "longitude": 10.1, "capacite": 1
+    })
+    assert st_res.status_code == 201, st_res.text
+    st_id = st_res.json()["id"]
+
+    tv_res = await client.post("/api/types-velos/", json={"nom": "Type Capacite API"})
+    assert tv_res.status_code == 201, tv_res.text
+    tv_id = tv_res.json()["id"]
+
+    res1 = await client.post("/api/velos/", json={
+        "numero_serie": "VELO-LIM-001",
+        "couleur": "Bleu",
+        "statut": "DISPONIBLE",
+        "date_acquisition": datetime.now(timezone.utc).isoformat(),
+        "type_velo_id": tv_id,
+        "station_id": st_id,
+    })
+    assert res1.status_code == 201, res1.text
+
+    res2 = await client.post("/api/velos/", json={
+        "numero_serie": "VELO-LIM-002",
+        "couleur": "Rouge",
+        "statut": "DISPONIBLE",
+        "date_acquisition": datetime.now(timezone.utc).isoformat(),
+        "type_velo_id": tv_id,
+        "station_id": st_id,
+    })
+    assert res2.status_code == 409
+    assert "Capacité" in res2.json()["detail"]

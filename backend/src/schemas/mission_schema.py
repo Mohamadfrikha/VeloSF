@@ -29,7 +29,7 @@ class MissionCreate(BaseModel):
     description: str | None = Field(default=None, max_length=500)
     statut: StatutMission = StatutMission.EN_ATTENTE
     technicien_id: UUID
-    camion_id: UUID
+    camion_id: UUID | None = None
     itineraire_id: UUID
     date_debut: datetime | None = None
     date_fin: datetime | None = None

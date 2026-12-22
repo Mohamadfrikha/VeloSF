@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Bike, Check, CheckCircle2, CreditCard } from 'lucide-react';
+import { AlertTriangle, Bike, Check, CheckCircle2, CreditCard } from 'lucide-react';
 import { ClientTitle } from '../../layouts/ClientLayout';
 import { Button } from '../../components/ui/Button';
 import { Field, Select } from '../../components/ui/Form';
 import { Card, EmptyState, Notice, StatusPill } from '../../components/ui/Display';
 import { Loader } from '../../components/ui/Loader';
+import { ReclamationModal } from '../../components/forms/ReclamationModal';
 import { byId, useData } from '../../hooks/useData';
 import { useGeolocation } from '../../hooks/useGeolocation';
 import { useAuth } from '../../context/AuthContext';
@@ -32,13 +33,14 @@ const useNow = (active) => {
 };
 
 /* ---------------------------- Louer (maquette 15) ---------------------------- */
-const RentView = ({ velo, station, type, cartes, onRented }) => {
+const RentView = ({ velo, station, type, cartes, velos, stations, onRented, onReported }) => {
   const navigate = useNavigate();
   const { isOccasionnel } = useAuth();
   const actives = cartes.filter((c) => c.statut === 'ACTIVE' && (!c.date_fin || new Date(c.date_fin) > new Date()));
   const [carteId, setCarteId] = useState(actives[0]?.id || '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [recOpen, setRecOpen] = useState(false);
   const carte = actives.find((c) => c.id === carteId);
 
   const rent = async () => {
@@ -114,11 +116,31 @@ const RentView = ({ velo, station, type, cartes, onRented }) => {
           Annuler
         </Button>
       </div>
-      <p className="mt-5 text-center text-sm">
+      <div className="mt-5 flex flex-col items-center gap-3 text-center text-sm">
         <Link to={`/espace/stations/${station.id}`} className="font-medium text-ink underline underline-offset-2">
           Vélo en mauvais état ? Le laisser et en choisir un autre.
         </Link>
-      </p>
+        <button
+          type="button"
+          onClick={() => setRecOpen(true)}
+          className="inline-flex items-center gap-1.5 font-medium text-warning hover:underline"
+        >
+          <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+          Signaler un problème sur ce vélo
+        </button>
+      </div>
+
+      <ReclamationModal
+        open={recOpen}
+        onClose={() => setRecOpen(false)}
+        velos={velos}
+        stations={stations}
+        preset={{ velo_id: velo.id, station_id: station.id }}
+        onSaved={() => {
+          setRecOpen(false);
+          onReported();
+        }}
+      />
     </div>
   );
 };
@@ -217,6 +239,7 @@ export const LocationPage = () => {
   const [params, setParams] = useSearchParams();
   const veloParam = params.get('velo');
   const [returned, setReturned] = useState(null);
+  const [reported, setReported] = useState(false);
   const { data, loading, error, reload } = useData(() =>
     Promise.all([locationsApi.mine(), cartesApi.mine(), stationsApi.list(), velosApi.list(), typesVeloApi.list()])
   );
@@ -278,7 +301,14 @@ export const LocationPage = () => {
         station={station}
         type={typesById[velo.type_velo_id]}
         cartes={cartes}
+        velos={velos}
+        stations={stations}
         onRented={() => {
+          setParams({}, { replace: true });
+          reload();
+        }}
+        onReported={() => {
+          setReported(true);
           setParams({}, { replace: true });
           reload();
         }}
@@ -289,7 +319,13 @@ export const LocationPage = () => {
   return (
     <div className="mx-auto max-w-md">
       <ClientTitle title="Location" />
-      {veloParam && <Notice tone="warning" className="mb-4">Ce vélo n’est plus disponible. Choisissez-en un autre.</Notice>}
+      {reported && (
+        <Notice tone="success" className="mb-4" title="Réclamation enregistrée">
+          Merci ! Le responsable va examiner votre signalement. Vous pouvez suivre son statut depuis{' '}
+          <Link to="/espace/compte" className="font-semibold underline">Mon compte</Link>.
+        </Notice>
+      )}
+      {veloParam && !reported && <Notice tone="warning" className="mb-4">Ce vélo n’est plus disponible. Choisissez-en un autre.</Notice>}
       <Card>
         <EmptyState
           icon={Bike}

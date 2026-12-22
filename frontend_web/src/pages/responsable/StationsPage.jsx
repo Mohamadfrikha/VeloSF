@@ -149,6 +149,7 @@ export const StationsPage = () => {
       <StationModal
         open={!!modal}
         station={modal?.station}
+        stations={stations}
         onClose={() => setModal(null)}
         onSaved={() => {
           setModal(null);

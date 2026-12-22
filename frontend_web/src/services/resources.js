@@ -17,7 +17,10 @@ export const typesVeloApi = resource('/types-velos');
 export const fournisseursApi = resource('/fournisseurs');
 export const camionsApi = resource('/camions');
 export const itinerairesApi = resource('/itineraires');
-export const reclamationsApi = resource('/reclamations');
+export const reclamationsApi = {
+  ...resource('/reclamations'),
+  mine: () => data(api.get('/reclamations/mes-reclamations')),
+};
 export const reparationsApi = resource('/reparations');
 export const paiementsApi = resource('/paiements');
 
@@ -46,9 +49,18 @@ export const cartesApi = {
 export const utilisateursApi = {
   ...resource('/utilisateurs'),
   me: () => data(api.get('/utilisateurs/me')),
+  changePassword: (payload) => data(api.post('/utilisateurs/me/mot-de-passe', payload)),
   techniciens: () => data(api.get('/utilisateurs/techniciens')),
   inscription: (payload) =>
     data(api.post('/utilisateurs/inscription', payload, { skipAuth: true })),
   motDePasseOublie: (email) =>
     data(api.post('/utilisateurs/mot-de-passe-oublie', { email }, { skipAuth: true })),
+};
+
+export const techniciensApi = {
+  list: () => data(api.get('/utilisateurs/techniciens')),
+  get: (id) => data(api.get(`/utilisateurs/techniciens/${id}`)),
+  create: (payload) => data(api.post('/utilisateurs/techniciens', payload)),
+  update: (id, payload) => data(api.put(`/utilisateurs/techniciens/${id}`, payload)),
+  remove: (id) => data(api.delete(`/utilisateurs/techniciens/${id}`)),
 };

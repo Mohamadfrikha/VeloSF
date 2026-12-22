@@ -31,6 +31,7 @@ class UtilisateurRead(BaseModel):
     telephone: str | None = None
     cin: str | None = None
     est_actif: bool
+    doit_changer_mot_de_passe: bool = False
     date_creation: datetime
     date_modification: datetime | None = None
 
@@ -38,19 +39,33 @@ class UtilisateurRead(BaseModel):
 
 
 class TechnicienCreate(BaseModel):
-    nom_complet: str
+    nom_complet: str = Field(min_length=3, max_length=100)
     email: EmailStr
-    telephone: str | None = None
-    cin: str | None = None
-    password: str
+    telephone: str | None = Field(default=None, min_length=8, max_length=8)
+    cin: str | None = Field(default=None, min_length=8, max_length=8)
+    password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
 class TechnicienUpdate(BaseModel):
-    nom_complet: str | None = None
+    nom_complet: str | None = Field(default=None, min_length=3, max_length=100)
     email: EmailStr | None = None
-    telephone: str | None = None
-    cin: str | None = None
+    telephone: str | None = Field(default=None, min_length=8, max_length=8)
+    cin: str | None = Field(default=None, min_length=8, max_length=8)
     est_actif: bool | None = None
+
+
+class ChangePasswordRequest(BaseModel):
+    ancien_mot_de_passe: str = Field(min_length=1, max_length=128)
+    nouveau_mot_de_passe: str = Field(min_length=8, max_length=128)
+
+    @field_validator("nouveau_mot_de_passe")
+    @classmethod
+    def new_password_policy(cls, value: str):
+        if not any(c.isalpha() for c in value) or not any(c.isdigit() for c in value):
+            raise ValueError(
+                "Le mot de passe doit contenir au moins une lettre et un chiffre"
+            )
+        return value
 
 
 class InscriptionCreate(BaseModel):

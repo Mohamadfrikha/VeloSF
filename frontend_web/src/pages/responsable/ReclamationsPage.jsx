@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Archive, MessageSquare, Wrench, X } from 'lucide-react';
+import { Archive, MessageSquare, Wrench } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { DataTable } from '../../components/ui/DataTable';
 import { Card, EmptyState, InfoTile, Notice, PageHeader, StatusPill, statusPill } from '../../components/ui/Display';
@@ -27,12 +27,13 @@ const PlanifierModal = ({ open, onClose, reclamation, label, techniciens, techEr
   useEffect(() => {
     if (!open || !reclamation) return;
     reset();
+    const isTech = techniciens.some((t) => t.id === reclamation.technicien_id);
     setForm({
-      technicien_id: reclamation.technicien_id,
+      technicien_id: isTech ? reclamation.technicien_id : '',
       date: toDateInput(new Date()),
       description: `Réparation : ${objetReclamation(reclamation.diagnostic)}`,
     });
-  }, [open, reclamation, reset]);
+  }, [open, reclamation, techniciens, reset]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -103,13 +104,16 @@ export const ReclamationsPage = () => {
     ])
   );
   const [reclamations = [], reparations = [], velos = [], types = [], stations = [], users = [], techRes = []] = data || [];
-  const techniciens = techRes?.__error ? users.filter((u) => reclamations.some((r) => r.technicien_id === u.id)) : techRes;
+  const techniciens = useMemo(
+    () => (techRes?.__error ? users.filter((u) => reclamations.some((r) => r.technicien_id === u.id)) : techRes),
+    [techRes, users, reclamations]
+  );
   const techError = techRes?.__error ? 'Liste complète des techniciens indisponible (Keycloak) : seuls ceux ayant déposé une réclamation sont proposés.' : '';
 
   const [selectedId, setSelectedId] = useState(null);
   const [planning, setPlanning] = useState(false);
-  const [confirm, setConfirm] = useState(null); // 'rejeter' | 'reformer'
-  const action = useAction();
+  const [reforming, setReforming] = useState(false);
+  const reformAction = useAction();
 
   const maps = useMemo(
     () => ({
@@ -144,30 +148,20 @@ export const ReclamationsPage = () => {
     { key: 'etat', header: 'Statut', render: (r) => statusPill(RECLAMATION_STATUTS, r.etat) },
   ];
 
-  const runConfirm = async () => {
-    const ok = await action.run(async () => {
-      if (confirm === 'reformer') {
-        await velosApi.update(velo.id, { statut: 'RETIRE', station_id: null });
-      } else {
-        await reparationsApi.create({
-          reclamation_id: selected.id,
-          technicien_id: selected.technicien_id,
-          description: 'Réclamation rejetée après étude : aucune intervention nécessaire.',
-          statut: 'ANNULEE',
-          cout: 0,
-        });
-        if (velo?.statut === 'EN_PANNE') await velosApi.update(velo.id, { statut: 'DISPONIBLE' });
-      }
-    });
+  const confirmReform = async () => {
+    const ok = await reformAction.run(() => velosApi.update(velo.id, { statut: 'RETIRE', station_id: null }));
     if (ok) {
-      setConfirm(null);
+      setReforming(false);
       reload({ silent: true });
     }
   };
 
+  const isTechAuthor = selected ? techniciens.some((t) => t.id === selected.technicien_id) : false;
+  const canPlan = selected?.etat === 'A_ETUDIER' || selected?.etat === 'VALIDEE';
+
   return (
     <>
-      <PageHeader title="Réclamations" subtitle="Étudiez les réclamations déposées par les techniciens." />
+      <PageHeader title="Réclamations" subtitle="Étudiez les réclamations déposées par les clients et les techniciens et planifiez les réparations." />
       {error && <Notice tone="error" className="mb-4">{error}</Notice>}
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] xl:items-start">
@@ -178,7 +172,7 @@ export const ReclamationsPage = () => {
           minWidth={560}
           onRowClick={(r) => setSelectedId(r.id)}
           selectedKey={selected?.id}
-          empty={{ title: 'Aucune réclamation', text: 'Les réclamations déposées par les techniciens apparaîtront ici.' }}
+          empty={{ title: 'Aucune réclamation', text: 'Les réclamations déposées par les clients et les techniciens apparaîtront ici.' }}
         />
 
         {!loading && (
@@ -202,7 +196,9 @@ export const ReclamationsPage = () => {
                     {velo && maps.types[velo.type_velo_id] ? ` · ${maps.types[velo.type_velo_id].nom}` : ''}
                   </InfoTile>
                   <InfoTile label="Station">{maps.stations[velo?.station_id]?.nom || '—'}</InfoTile>
-                  <InfoTile label="Déposée par">{maps.users[selected.technicien_id]?.nom_complet || '—'} · Technicien</InfoTile>
+                  <InfoTile label="Déposée par">
+                    {maps.users[selected.technicien_id]?.nom_complet || '—'} · {isTechAuthor ? 'Technicien' : 'Client'}
+                  </InfoTile>
                 </div>
                 <InfoTile label="Diagnostic" className="mt-3">
                   <span className="font-medium">{selected.diagnostic}</span>
@@ -217,25 +213,15 @@ export const ReclamationsPage = () => {
                   </div>
                 )}
 
-                {selected.etat === 'A_ETUDIER' && (
+                {canPlan && (
                   <div className="mt-5 flex flex-wrap justify-end gap-3">
                     <Button
                       variant="outline"
-                      icon={X}
-                      onClick={() => {
-                        action.reset();
-                        setConfirm('rejeter');
-                      }}
-                    >
-                      Rejeter
-                    </Button>
-                    <Button
-                      variant="outline"
                       icon={Archive}
-                      disabled={!velo || velo.statut === 'LOUE'}
+                      disabled={!velo || velo.statut === 'LOUE' || velo.statut === 'RETIRE'}
                       onClick={() => {
-                        action.reset();
-                        setConfirm('reformer');
+                        reformAction.reset();
+                        setReforming(true);
                       }}
                     >
                       Réformer le vélo
@@ -265,18 +251,16 @@ export const ReclamationsPage = () => {
       />
 
       <ConfirmDialog
-        open={!!confirm}
-        onClose={() => setConfirm(null)}
-        title={confirm === 'reformer' ? 'Réformer ce vélo ?' : 'Rejeter cette réclamation ?'}
-        subtitle={confirm === 'reformer' ? 'Le vélo ne sera plus proposé à la location.' : 'Aucune réparation ne sera planifiée.'}
-        confirmLabel={confirm === 'reformer' ? 'Réformer le vélo' : 'Rejeter'}
-        loading={action.loading}
-        error={action.error}
-        onConfirm={runConfirm}
+        open={reforming}
+        onClose={() => setReforming(false)}
+        title="Réformer ce vélo ?"
+        subtitle="Le vélo ne sera plus proposé à la location."
+        confirmLabel="Réformer le vélo"
+        loading={reformAction.loading}
+        error={reformAction.error}
+        onConfirm={confirmReform}
       >
-        {confirm === 'reformer'
-          ? `Le vélo ${velo?.numero_serie || ''} passe à l’état « Réformé ». Son historique est conservé.`
-          : `La réclamation ${shortCode('REC', selected?.id)} est classée sans suite et le vélo redevient disponible.`}
+        Le vélo {velo?.numero_serie || ''} passe à l’état « Réformé ». Son historique est conservé.
       </ConfirmDialog>
     </>
   );

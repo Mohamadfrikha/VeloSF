@@ -15,7 +15,8 @@ from src.schemas.utilisateur_schema import (
     TechnicienUpdate,
     InscriptionCreate,
     InscriptionResponse,
-    MotDePasseOublie
+    MotDePasseOublie,
+    ChangePasswordRequest,
 )
 from src.controllers import utilisateur_controller
 from src.core.auth import get_current_user, require_roles
@@ -91,6 +92,21 @@ async def update_me(
     current_user: dict = Depends(get_current_user)
 ):
     return await utilisateur_controller.update_me_controller(
+        current_user, data, session
+    )
+
+
+# Modifier mon mot de passe (obligatoire après première connexion d'un technicien)
+@router.post(
+    "/me/mot-de-passe",
+    response_model=UtilisateurRead
+)
+async def change_my_password(
+    data: ChangePasswordRequest,
+    session: AsyncSession = Depends(get_session),
+    current_user: dict = Depends(get_current_user)
+):
+    return await utilisateur_controller.change_my_password_controller(
         current_user, data, session
     )
 

@@ -19,7 +19,19 @@ export const StationsPage = () => {
   const position = useGeolocation();
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState(null);
+  const [focusTick, setFocusTick] = useState(0);
+  const [resetTick, setResetTick] = useState(0);
   const { data, loading, error } = useData(() => Promise.all([stationsApi.list(), velosApi.list()]));
+
+  const selectStation = (id) => {
+    setSelectedId(id);
+    setFocusTick((t) => t + 1);
+  };
+
+  const resetZoom = () => {
+    setSelectedId(null);
+    setResetTick((t) => t + 1);
+  };
 
   const stations = useMemo(() => {
     if (!data) return [];
@@ -60,19 +72,35 @@ export const StationsPage = () => {
         <Loader label="Chargement des stations…" />
       ) : (
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:items-start">
-          <SfaxMap
-            className="rounded-2xl md:sticky md:top-24 md:order-2"
-            aspect={2.75}
-            markers={visible.map((s) => ({
-              id: s.id,
-              lat: s.latitude,
-              lon: s.longitude,
-              tone: s.stat.tone,
-              label: s.nom,
-              active: s.id === activeId,
-            }))}
-            onMarkerClick={(m) => setSelectedId(m.id)}
-          />
+          <div className="space-y-2 md:sticky md:top-24 md:order-2">
+            <SfaxMap
+              className="rounded-2xl"
+              aspect={2.75}
+              selectedId={selectedId}
+              focusTick={focusTick}
+              resetTick={resetTick}
+              markers={visible.map((s) => ({
+                id: s.id,
+                lat: s.latitude,
+                lon: s.longitude,
+                tone: s.stat.tone,
+                label: s.nom,
+                active: s.id === activeId,
+              }))}
+              onMarkerClick={(m) => selectStation(m.id)}
+            />
+            {selectedId != null && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  className="text-xs font-semibold text-brand hover:underline"
+                >
+                  Voir toutes les stations
+                </button>
+              </div>
+            )}
+          </div>
 
           <div className="space-y-3 md:order-1">
             {visible.length === 0 && (
@@ -89,7 +117,7 @@ export const StationsPage = () => {
                 >
                   <button
                     type="button"
-                    onClick={() => setSelectedId(s.id)}
+                    onClick={() => selectStation(s.id)}
                     className="flex w-full items-start justify-between gap-3 px-[18px] pt-[18px] text-left focus:outline-none"
                     aria-expanded={active}
                   >

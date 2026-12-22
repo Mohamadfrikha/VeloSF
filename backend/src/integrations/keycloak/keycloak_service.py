@@ -258,8 +258,6 @@ async def send_password_reset_email(email: str) -> bool:
 
 # Modifier les informations Keycloak
 async def update_technicien(keycloak_id: str, data):
-    token = await get_admin_token()
-
     payload = {}
 
     if data.nom_complet is not None:
@@ -274,6 +272,8 @@ async def update_technicien(keycloak_id: str, data):
 
     if not payload:
         return
+
+    token = await get_admin_token()
 
     async with httpx.AsyncClient() as client:
         response = await client.put(
@@ -303,6 +303,37 @@ async def delete_technicien(keycloak_id: str):
             raise HTTPException(
                 status_code=502,
                 detail="Impossible de supprimer le technicien dans Keycloak"
+            )
+
+
+# Définir un nouveau mot de passe utilisateur dans Keycloak
+async def reset_user_password(
+    keycloak_id: str,
+    new_password: str,
+    temporary: bool = False,
+) -> None:
+    token = await get_admin_token()
+
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        response = await client.put(
+            f"{ADMIN_URL}/users/{keycloak_id}/reset-password",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "type": "password",
+                "value": new_password,
+                "temporary": temporary,
+            },
+        )
+
+        if response.status_code not in (200, 204):
+            logger.error(
+                "Échec de mise à jour du mot de passe Keycloak (HTTP %s) : %s",
+                response.status_code,
+                response.text[:300],
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Impossible de mettre à jour le mot de passe dans Keycloak",
             )
 
 

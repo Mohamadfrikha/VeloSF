@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { Modal, ModalActions } from '../ui/Modal';
 import { Field, Input, Textarea } from '../ui/Form';
 import { Notice } from '../ui/Display';
-import { SfaxMap } from '../ui/SfaxMap';
+import { MapPicker } from '../ui/MapPicker';
 import { useAction } from '../../hooks/useData';
-import { fournisseursApi, stationsApi, typesVeloApi } from '../../services/resources';
+import { camionsApi, fournisseursApi, stationsApi, typesVeloApi } from '../../services/resources';
 
 /* --------------------------------- Fournisseur -------------------------------- */
 const EMPTY_FOURNISSEUR = { nom: '', email: '', telephone: '', adresse: '' };
@@ -110,22 +110,24 @@ export const TypeVeloModal = ({ open, onClose, onSaved }) => {
 };
 
 /* ---------------------------------- Station ---------------------------------- */
-const EMPTY_STATION = { nom: '', adresse: '', latitude: '34.7406', longitude: '10.7603', capacite: '12', est_active: true };
+const EMPTY_STATION = { nom: '', adresse: '', latitude: null, longitude: null, capacite: '12', est_active: true };
 
-export const StationModal = ({ open, onClose, station, onSaved }) => {
+export const StationModal = ({ open, onClose, station, stations = [], onSaved }) => {
   const [form, setForm] = useState(EMPTY_STATION);
+  const [mapError, setMapError] = useState('');
   const { loading, error, run, reset } = useAction();
 
   useEffect(() => {
     if (!open) return;
     reset();
+    setMapError('');
     setForm(
       station
         ? {
             nom: station.nom,
             adresse: station.adresse,
-            latitude: String(station.latitude),
-            longitude: String(station.longitude),
+            latitude: station.latitude,
+            longitude: station.longitude,
             capacite: String(station.capacite),
             est_active: station.est_active,
           }
@@ -134,18 +136,21 @@ export const StationModal = ({ open, onClose, station, onSaved }) => {
   }, [open, station, reset]);
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
-  const lat = Number(form.latitude);
-  const lon = Number(form.longitude);
-  const validCoords = Number.isFinite(lat) && Number.isFinite(lon) && form.latitude !== '' && form.longitude !== '';
+  const validCoords = Number.isFinite(form.latitude) && Number.isFinite(form.longitude);
 
   const submit = async (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (!validCoords) {
+      setMapError('Veuillez cliquer sur la carte pour sélectionner la position de la station.');
+      return;
+    }
+    setMapError('');
     const payload = {
       nom: form.nom.trim(),
       adresse: form.adresse.trim(),
-      latitude: lat,
-      longitude: lon,
+      latitude: form.latitude,
+      longitude: form.longitude,
       capacite: Number(form.capacite),
       est_active: form.est_active,
     };
@@ -159,10 +164,10 @@ export const StationModal = ({ open, onClose, station, onSaved }) => {
       onClose={onClose}
       size="lg"
       title={station ? 'Modifier la station' : 'Ajouter une station'}
-      description="Emplacement et capacité d’accueil de la station."
+      description="Renseignez les informations et choisissez l’emplacement directement sur la carte."
     >
       <form id="station-form" onSubmit={submit} className="space-y-4">
-        {error && <Notice tone="error">{error}</Notice>}
+        {(error || mapError) && <Notice tone="error">{error || mapError}</Notice>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Nom" required>
             <Input required minLength={2} value={form.nom} onChange={set('nom')} placeholder="Ex. : Gare SNCFT" />
@@ -174,17 +179,23 @@ export const StationModal = ({ open, onClose, station, onSaved }) => {
         <Field label="Adresse" required>
           <Input required minLength={5} value={form.adresse} onChange={set('adresse')} placeholder="Ex. : Rue de la Gare" />
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Latitude" required>
-            <Input required type="number" step="any" min={-90} max={90} value={form.latitude} onChange={set('latitude')} />
-          </Field>
-          <Field label="Longitude" required>
-            <Input required type="number" step="any" min={-180} max={180} value={form.longitude} onChange={set('longitude')} />
-          </Field>
+        <div>
+          <p className="mb-2 text-[13px] font-semibold text-ink">
+            Position sur la carte <span className="ml-0.5 text-warning">*</span>
+          </p>
+          {open && (
+            <MapPicker
+              lat={form.latitude}
+              lon={form.longitude}
+              stations={stations}
+              currentId={station?.id}
+              onChange={({ lat, lon }) => {
+                setMapError('');
+                setForm((f) => ({ ...f, latitude: lat, longitude: lon }));
+              }}
+            />
+          )}
         </div>
-        {validCoords && (
-          <SfaxMap className="rounded-xl" aspect={3} markers={[{ id: 'preview', lat, lon, tone: 'green', label: form.nom || 'Station' }]} />
-        )}
         <label className="flex items-center gap-2.5 text-sm text-ink">
           <input
             type="checkbox"
@@ -195,6 +206,91 @@ export const StationModal = ({ open, onClose, station, onSaved }) => {
           Station active (proposée à la location)
         </label>
         <ModalActions onCancel={onClose} form="station-form" loading={loading} submitLabel={station ? 'Enregistrer' : 'Ajouter la station'} />
+      </form>
+    </Modal>
+  );
+};
+
+/* ---------------------------------- Camion ----------------------------------- */
+const EMPTY_CAMION = { immatriculation: '', capacite: '10', est_disponible: true, description: '' };
+
+export const CamionModal = ({ open, onClose, camion, onSaved }) => {
+  const [form, setForm] = useState(EMPTY_CAMION);
+  const { loading, error, run, reset } = useAction();
+
+  useEffect(() => {
+    if (!open) return;
+    reset();
+    setForm(
+      camion
+        ? {
+            immatriculation: camion.immatriculation,
+            capacite: String(camion.capacite),
+            est_disponible: camion.est_disponible,
+            description: camion.description || '',
+          }
+        : EMPTY_CAMION
+    );
+  }, [open, camion, reset]);
+
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  const submit = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const payload = {
+      immatriculation: form.immatriculation.trim(),
+      capacite: Number(form.capacite),
+      est_disponible: form.est_disponible,
+      description: form.description.trim() || null,
+    };
+    const saved = await run(() => (camion ? camionsApi.update(camion.id, payload) : camionsApi.create(payload)));
+    if (saved) onSaved(saved);
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={camion ? 'Modifier le camion' : 'Ajouter un camion'}
+      description="Caractéristiques et disponibilité du véhicule de transport."
+    >
+      <form id="camion-form" onSubmit={submit} className="space-y-4">
+        {error && <Notice tone="error">{error}</Notice>}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Immatriculation" required hint="3 à 20 caractères">
+            <Input
+              required
+              minLength={3}
+              maxLength={20}
+              value={form.immatriculation}
+              onChange={set('immatriculation')}
+              placeholder="Ex. : 214 TUN 4892"
+            />
+          </Field>
+          <Field label="Capacité (vélos)" required>
+            <Input required type="number" min={1} value={form.capacite} onChange={set('capacite')} placeholder="10" />
+          </Field>
+        </div>
+        <Field label="Description">
+          <Textarea
+            maxLength={255}
+            value={form.description}
+            onChange={set('description')}
+            className="min-h-[88px]"
+            placeholder="Modèle du véhicule, équipements, remarques…"
+          />
+        </Field>
+        <label className="flex items-center gap-2.5 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={form.est_disponible}
+            onChange={(e) => setForm((f) => ({ ...f, est_disponible: e.target.checked }))}
+            className="h-4 w-4 accent-[#2ecc71]"
+          />
+          Camion disponible (peut être affecté à un ordre de mission)
+        </label>
+        <ModalActions onCancel={onClose} form="camion-form" loading={loading} submitLabel={camion ? 'Enregistrer' : 'Ajouter le camion'} />
       </form>
     </Modal>
   );

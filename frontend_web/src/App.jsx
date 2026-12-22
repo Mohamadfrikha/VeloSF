@@ -19,10 +19,12 @@ import { DashboardPage } from './pages/responsable/DashboardPage';
 import { VelosPage } from './pages/responsable/VelosPage';
 import { StationsPage as ResponsableStationsPage } from './pages/responsable/StationsPage';
 import { FournisseursPage } from './pages/responsable/FournisseursPage';
+import { CamionsPage } from './pages/responsable/CamionsPage';
 import { ItinerairesPage } from './pages/responsable/ItinerairesPage';
 import { MissionsPage } from './pages/responsable/MissionsPage';
 import { MouvementsPage } from './pages/responsable/MouvementsPage';
 import { ReclamationsPage } from './pages/responsable/ReclamationsPage';
+import { TechniciensPage } from './pages/responsable/TechniciensPage';
 // Technicien
 import { TechnicienDashboardPage } from './pages/technicien/TechnicienDashboardPage';
 import { ControleJournalierPage } from './pages/technicien/ControleJournalierPage';
@@ -66,10 +68,12 @@ function App() {
             <Route path="velos" element={<VelosPage />} />
             <Route path="stations" element={<ResponsableStationsPage />} />
             <Route path="fournisseurs" element={<FournisseursPage />} />
+            <Route path="camions" element={<CamionsPage />} />
             <Route path="itineraires" element={<ItinerairesPage />} />
             <Route path="missions" element={<MissionsPage />} />
             <Route path="mouvements" element={<MouvementsPage />} />
             <Route path="reclamations" element={<ReclamationsPage />} />
+            <Route path="techniciens" element={<TechniciensPage />} />
             <Route path="*" element={<Navigate to="/responsable" replace />} />
           </Route>
 

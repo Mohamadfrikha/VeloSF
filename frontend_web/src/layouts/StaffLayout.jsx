@@ -4,9 +4,11 @@ import {
   ArrowLeftRight,
   Bell,
   Bike,
+  Building2,
   ClipboardCheck,
   ClipboardList,
   House,
+  Lock,
   LogOut,
   MapPin,
   MessageSquare,
@@ -14,21 +16,30 @@ import {
   Route,
   Truck,
   UserRound,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { Logo } from '../components/ui/Logo';
-import { ROLE_LABELS } from '../utils/constants';
+import { Button } from '../components/ui/Button';
+import { Card, IconBadge, Notice } from '../components/ui/Display';
+import { Field, PasswordInput } from '../components/ui/Form';
+import { Loader } from '../components/ui/Loader';
+import { utilisateursApi } from '../services/resources';
+import { errorMessage } from '../api/client';
+import { ROLE_LABELS, ROLES } from '../utils/constants';
 
 const NAV = {
   RESPONSABLE: [
     { to: '/responsable', label: 'Accueil', icon: House, end: true },
     { to: '/responsable/velos', label: 'Gestion vélo', icon: Bike },
     { to: '/responsable/stations', label: 'Gestion stations', icon: MapPin },
-    { to: '/responsable/fournisseurs', label: 'Fournisseurs', icon: Truck },
+    { to: '/responsable/fournisseurs', label: 'Fournisseurs', icon: Building2 },
+    { to: '/responsable/camions', label: 'Gestion camions', icon: Truck },
     { to: '/responsable/itineraires', label: 'Itinéraires', icon: Route },
     { to: '/responsable/missions', label: 'Ordres de mission', icon: ClipboardList },
     { to: '/responsable/mouvements', label: 'Mouvements de location', icon: ArrowLeftRight },
     { to: '/responsable/reclamations', label: 'Réclamations', icon: MessageSquare },
+    { to: '/responsable/techniciens', label: 'Techniciens', icon: Users },
   ],
   TECHNICIEN: [
     { to: '/technicien', label: 'Accueil', icon: House, end: true },
@@ -117,6 +128,101 @@ const SidebarContent = ({ items, collapsed, onNavigate, user, role, onLogout }) 
   </div>
 );
 
+const FirstLoginPasswordGate = ({ user, onCompleted, onLogout }) => {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setError('Le nouveau mot de passe doit contenir au moins 8 caractères, une lettre et un chiffre.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('La confirmation ne correspond pas au nouveau mot de passe.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setError('Choisissez un mot de passe différent du mot de passe provisoire.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const updated = await utilisateursApi.changePassword({
+        ancien_mot_de_passe: currentPassword,
+        nouveau_mot_de_passe: newPassword,
+      });
+      onCompleted(updated);
+    } catch (err) {
+      setError(errorMessage(err, 'Impossible de modifier le mot de passe.'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-page px-4 py-10">
+      <Card className="w-full max-w-md p-6 sm:p-8">
+        <div className="flex items-center justify-between">
+          <Logo />
+          <IconBadge icon={Lock} />
+        </div>
+        <h1 className="mt-6 text-2xl font-bold text-ink">Changer votre mot de passe</h1>
+        <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+          Bienvenue{user?.nomComplet ? ` ${user.nomComplet}` : ''}. Lors de votre première connexion, vous devez remplacer le mot de passe provisoire reçu par email.
+        </p>
+
+        {error && <Notice tone="error" className="mt-4">{error}</Notice>}
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <Field label="Mot de passe provisoire (reçu par email)" required>
+            <PasswordInput
+              icon={Lock}
+              autoComplete="current-password"
+              required
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </Field>
+          <Field label="Nouveau mot de passe" required hint="Minimum 8 caractères, dont une lettre et un chiffre.">
+            <PasswordInput
+              icon={Lock}
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </Field>
+          <Field label="Confirmer le nouveau mot de passe" required>
+            <PasswordInput
+              icon={Lock}
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </Field>
+          <div className="space-y-2 pt-2">
+            <Button type="submit" variant="cta" size="lg" block loading={loading}>
+              Enregistrer et accéder à mon espace
+            </Button>
+            <Button type="button" variant="secondary" block onClick={onLogout}>
+              Se déconnecter
+            </Button>
+          </div>
+        </form>
+      </Card>
+    </div>
+  );
+};
+
 export const StaffLayout = () => {
   const { role, user, logout } = useAuth();
   const navigate = useNavigate();
@@ -125,10 +231,35 @@ export const StaffLayout = () => {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(COLLAPSE_KEY) === '1');
   const [drawer, setDrawer] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
+  const [profile, setProfile] = useState(null);
+  const [checkingProfile, setCheckingProfile] = useState(role === ROLES.TECHNICIEN);
   const bellRef = useRef(null);
 
   useEffect(() => localStorage.setItem(COLLAPSE_KEY, collapsed ? '1' : '0'), [collapsed]);
   useEffect(() => setDrawer(false), [location.pathname]);
+  useEffect(() => {
+    if (role !== ROLES.TECHNICIEN) {
+      setProfile(null);
+      setCheckingProfile(false);
+      return undefined;
+    }
+    let alive = true;
+    setCheckingProfile(true);
+    utilisateursApi
+      .me()
+      .then((me) => {
+        if (alive) setProfile(me);
+      })
+      .catch(() => {
+        if (alive) setProfile(null);
+      })
+      .finally(() => {
+        if (alive) setCheckingProfile(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [role, user?.id]);
   useEffect(() => {
     if (!bellOpen) return undefined;
     const close = (e) => !bellRef.current?.contains(e.target) && setBellOpen(false);
@@ -136,14 +267,32 @@ export const StaffLayout = () => {
     return () => document.removeEventListener('mousedown', close);
   }, [bellOpen]);
 
-  const current =
-    [...items].sort((a, b) => b.to.length - a.to.length).find((i) => location.pathname.startsWith(i.to)) || items[0];
-  const CurrentIcon = current?.icon || House;
-
   const handleLogout = async () => {
     await logout();
     navigate('/login', { replace: true });
   };
+
+  if (role === ROLES.TECHNICIEN && checkingProfile) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-page">
+        <Loader label="Vérification du compte…" />
+      </div>
+    );
+  }
+
+  if (role === ROLES.TECHNICIEN && profile?.doit_changer_mot_de_passe) {
+    return (
+      <FirstLoginPasswordGate
+        user={user}
+        onCompleted={(updated) => setProfile(updated)}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  const current =
+    [...items].sort((a, b) => b.to.length - a.to.length).find((i) => location.pathname.startsWith(i.to)) || items[0];
+  const CurrentIcon = current?.icon || House;
 
   const toggleSidebar = () => {
     if (window.matchMedia('(min-width: 1024px)').matches) setCollapsed((c) => !c);

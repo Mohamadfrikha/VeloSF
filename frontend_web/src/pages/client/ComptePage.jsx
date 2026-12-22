@@ -1,28 +1,32 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CreditCard, LogOut, UserRound } from 'lucide-react';
+import { CreditCard, LogOut, Plus, UserRound } from 'lucide-react';
 import { ClientTitle } from '../../layouts/ClientLayout';
 import { Button } from '../../components/ui/Button';
 import { Card, EmptyState, Notice, statusPill } from '../../components/ui/Display';
 import { Loader } from '../../components/ui/Loader';
+import { ReclamationModal } from '../../components/forms/ReclamationModal';
 import { byId, useData } from '../../hooks/useData';
 import { useAuth } from '../../context/AuthContext';
-import { cartesApi, locationsApi, stationsApi, utilisateursApi, velosApi } from '../../services/resources';
+import { cartesApi, locationsApi, reclamationsApi, stationsApi, utilisateursApi, velosApi } from '../../services/resources';
 import { CARTE_STATUTS, LOCATION_STATUTS, ROLE_LABELS } from '../../utils/constants';
-import { formatDate, formatDateTimeShort, formatDuration, formatPhone } from '../../utils/formatters';
+import { formatDate, formatDateTimeShort, formatDuration, formatPhone, objetReclamation, shortCode } from '../../utils/formatters';
+import { RECLAMATION_STATUTS, reclamationStatus } from '../../utils/reclamations';
 
-const settle = (p) => p.catch(() => null);
+const settle = (p, fallback = null) => p.catch(() => fallback);
 
 export const ComptePage = () => {
   const { user, role, logout, isOccasionnel } = useAuth();
   const navigate = useNavigate();
-  const { data, loading, error } = useData(() =>
+  const [recOpen, setRecOpen] = useState(false);
+  const { data, loading, error, reload } = useData(() =>
     Promise.all([
       settle(utilisateursApi.me()),
       cartesApi.mine(),
       locationsApi.mine(),
       stationsApi.list(),
       velosApi.list(),
+      settle(reclamationsApi.mine(), []),
     ])
   );
 
@@ -32,9 +36,13 @@ export const ComptePage = () => {
   };
 
   if (loading) return <Loader />;
-  const [profile, cartes = [], locations = [], stations = [], velos = []] = data || [];
+  const [profile, cartes = [], locations = [], stations = [], velos = [], reclamations = []] = data || [];
   const stationsById = byId(stations);
   const velosById = byId(velos);
+  const sortedRecs = [...reclamations].sort((a, b) => new Date(b.date_reclamation) - new Date(a.date_reclamation));
+  const lastTrip = locations[0];
+  const lastVelo = lastTrip && velosById[lastTrip.velo_id];
+  const preset = lastVelo ? { velo_id: lastVelo.id, station_id: lastVelo.station_id || '' } : undefined;
 
   return (
     <div className="mx-auto max-w-md md:max-w-3xl">
@@ -119,6 +127,48 @@ export const ComptePage = () => {
           ))
         )}
       </Card>
+
+      <div className="mb-3 mt-8 flex items-center justify-between gap-3">
+        <h2 className="text-lg font-bold text-ink">Mes réclamations</h2>
+        <Button variant="secondary" size="sm" icon={Plus} onClick={() => setRecOpen(true)}>
+          Signaler un problème
+        </Button>
+      </div>
+      <Card className="divide-y divide-line">
+        {sortedRecs.length === 0 ? (
+          <EmptyState title="Aucune réclamation" />
+        ) : (
+          sortedRecs.map((r) => {
+            const etat = reclamationStatus(r, null, velosById[r.velo_id]);
+            return (
+              <div key={r.id} className="flex items-center justify-between gap-3 px-5 py-4">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {shortCode('REC', r.id)} · {objetReclamation(r.diagnostic)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    {velosById[r.velo_id]?.numero_serie || 'Vélo'} · {formatDateTimeShort(r.date_reclamation)}
+                  </p>
+                </div>
+                {statusPill(RECLAMATION_STATUTS, etat)}
+              </div>
+            );
+          })
+        )}
+      </Card>
+
+      <ReclamationModal
+        open={recOpen}
+        onClose={() => setRecOpen(false)}
+        technicienId={profile?.id}
+        velos={velos}
+        stations={stations}
+        preset={preset}
+        onSaved={() => {
+          setRecOpen(false);
+          reload({ silent: true });
+        }}
+      />
 
       <Button variant="secondary" size="lg" block icon={LogOut} className="mt-8 !text-danger" onClick={handleLogout}>
         Se déconnecter

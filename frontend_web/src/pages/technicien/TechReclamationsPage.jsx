@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Eye, Pencil, Plus } from 'lucide-react';
+import { Eye, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Button, IconButton } from '../../components/ui/Button';
 import { DataTable, RowActions } from '../../components/ui/DataTable';
 import { InfoTile, Notice, PageHeader, statusPill } from '../../components/ui/Display';
-import { Modal } from '../../components/ui/Modal';
+import { ConfirmDialog, Modal } from '../../components/ui/Modal';
 import { ReclamationModal } from '../../components/forms/ReclamationModal';
-import { byId, useData } from '../../hooks/useData';
+import { byId, useAction, useData } from '../../hooks/useData';
 import { reclamationsApi, reparationsApi, stationsApi, utilisateursApi, velosApi } from '../../services/resources';
 import { formatDate, objetReclamation, shortCode } from '../../utils/formatters';
 import { RECLAMATION_STATUTS, reclamationStatus, reparationsByReclamation } from '../../utils/reclamations';
@@ -17,6 +17,8 @@ export const TechReclamationsPage = () => {
   const [me, reclamations = [], reparations = [], velos = [], stations = []] = data || [];
   const [modal, setModal] = useState(null);
   const [viewing, setViewing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const del = useAction();
 
   const maps = useMemo(
     () => ({ velos: byId(velos), stations: byId(stations), reps: reparationsByReclamation(reparations) }),
@@ -40,12 +42,25 @@ export const TechReclamationsPage = () => {
     {
       key: 'actions',
       header: 'Actions',
-      render: (r) => (
-        <RowActions>
-          <IconButton icon={Pencil} label="Modifier le diagnostic" disabled={r.etat !== 'A_ETUDIER'} onClick={() => setModal({ reclamation: r })} />
-          <IconButton icon={Eye} label="Voir" onClick={() => setViewing(r)} />
-        </RowActions>
-      ),
+      render: (r) => {
+        const hasReparation = Boolean(maps.reps[r.id]);
+        return (
+          <RowActions>
+            <IconButton icon={Pencil} label="Modifier le diagnostic" disabled={r.etat !== 'A_ETUDIER'} onClick={() => setModal({ reclamation: r })} />
+            <IconButton icon={Eye} label="Voir" onClick={() => setViewing(r)} />
+            <IconButton
+              icon={Trash2}
+              label={hasReparation ? 'Suppression impossible : réparation planifiée' : 'Supprimer'}
+              tone="danger"
+              disabled={hasReparation}
+              onClick={() => {
+                del.reset();
+                setDeleting(r);
+              }}
+            />
+          </RowActions>
+        );
+      },
     },
   ];
 
@@ -70,6 +85,8 @@ export const TechReclamationsPage = () => {
         technicienId={me?.id}
         velos={velos}
         stations={stations}
+        reclamations={reclamations}
+        reparations={reparations}
         onSaved={() => {
           setModal(null);
           reload({ silent: true });
@@ -94,6 +111,25 @@ export const TechReclamationsPage = () => {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title="Supprimer cette réclamation ?"
+        subtitle="Aucune réparation n’a encore été planifiée."
+        confirmLabel="Supprimer"
+        loading={del.loading}
+        error={del.error}
+        onConfirm={async () => {
+          const ok = await del.run(() => reclamationsApi.remove(deleting.id));
+          if (ok) {
+            setDeleting(null);
+            reload({ silent: true });
+          }
+        }}
+      >
+        La réclamation <strong>{deleting && shortCode('REC', deleting.id)}</strong> sera supprimée et le vélo redeviendra disponible.
+      </ConfirmDialog>
     </>
   );
 };

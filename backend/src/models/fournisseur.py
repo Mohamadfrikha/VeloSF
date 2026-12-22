@@ -37,7 +37,7 @@ class Fournisseur(SQLModel, table=True):
         unique=True
     )
 
-    telephone: TelephoneType | None = Field(default=None)
+    telephone: TelephoneType | None = Field(default=None, unique=True)
 
     adresse: str = Field(
         min_length=5,
